@@ -4,6 +4,7 @@ import time
 from file_utils import (
     display_directory_tree,
     collect_file_paths,
+    build_exclude_paths,
     separate_files_by_type,
     read_file_data
 )
@@ -192,9 +193,11 @@ def main():
         if not silent_mode:
             print("-" * 50)
 
+        exclude_paths = build_exclude_paths(input_path, output_path, log_file=log_file if silent_mode else None)
+
         # Start processing files
         start_time = time.time()
-        file_paths = collect_file_paths(input_path)
+        file_paths = collect_file_paths(input_path, exclude_paths=exclude_paths)
         end_time = time.time()
 
         message = f"Time taken to load file paths: {end_time - start_time:.2f} seconds"
@@ -206,7 +209,7 @@ def main():
         if not silent_mode:
             print("-" * 50)
             print("Directory tree before organizing:")
-            display_directory_tree(input_path)
+            display_directory_tree(input_path, exclude_paths=exclude_paths)
 
             print("*" * 50)
 

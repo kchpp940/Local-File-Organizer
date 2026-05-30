@@ -88,10 +88,15 @@ def read_file_data(file_path):
     else:
         return None  # Unsupported file type
 
-def display_directory_tree(path):
+def display_directory_tree(path, exclude_paths=None):
     """Display the directory tree in a format similar to the 'tree' command, including the full path."""
+    exclude_abs = set(os.path.normpath(os.path.abspath(p)) for p in (exclude_paths or []))
+
     def tree(dir_path, prefix=''):
-        contents = sorted([c for c in os.listdir(dir_path) if not c.startswith('.')])
+        abs_dir = os.path.normpath(os.path.abspath(dir_path))
+        contents = sorted([c for c in os.listdir(dir_path)
+                          if not c.startswith('.')
+                          and os.path.join(abs_dir, c) not in exclude_abs])
         pointers = ['├── '] * (len(contents) - 1) + ['└── '] if contents else []
         for pointer, name in zip(pointers, contents):
             full_path = os.path.join(dir_path, name)
@@ -105,17 +110,36 @@ def display_directory_tree(path):
     else:
         print(os.path.abspath(path))
 
-def collect_file_paths(base_path):
-    """Collect all file paths from the base directory or single file, excluding hidden files."""
+def build_exclude_paths(input_path, output_path, log_file=None):
+    input_abs = os.path.normpath(os.path.abspath(input_path))
+    if os.path.isfile(input_abs):
+        input_abs = os.path.dirname(input_abs)
+    exclude = []
+    output_abs = os.path.normpath(os.path.abspath(output_path))
+    if output_abs != input_abs and os.path.commonpath([input_abs, output_abs]) == input_abs:
+        exclude.append(output_abs)
+    if log_file:
+        log_abs = os.path.normpath(os.path.abspath(log_file))
+        if os.path.commonpath([input_abs, log_abs]) == input_abs:
+            exclude.append(log_abs)
+    return exclude
+
+def collect_file_paths(base_path, exclude_paths=None):
+    """Collect all file paths from the base directory or single file, excluding hidden files and specified paths."""
     if os.path.isfile(base_path):
         return [base_path]
-    else:
-        file_paths = []
-        for root, _, files in os.walk(base_path):
-            for file in files:
-                if not file.startswith('.'):  # Exclude hidden files
-                    file_paths.append(os.path.join(root, file))
-        return file_paths
+
+    exclude_abs = set(os.path.normpath(os.path.abspath(p)) for p in (exclude_paths or []))
+    file_paths = []
+    for root, dirs, files in os.walk(base_path):
+        abs_root = os.path.normpath(os.path.abspath(root))
+        dirs[:] = [d for d in dirs if os.path.join(abs_root, d) not in exclude_abs]
+        for file in files:
+            if not file.startswith('.'):
+                full_path = os.path.join(root, file)
+                if os.path.normpath(os.path.abspath(full_path)) not in exclude_abs:
+                    file_paths.append(full_path)
+    return file_paths
 
 def separate_files_by_type(file_paths):
     """Separate files into images and text files based on their extensions."""
