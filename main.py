@@ -4,7 +4,6 @@ import time
 from file_utils import (
     display_directory_tree,
     collect_file_paths,
-    build_exclude_paths,
     separate_files_by_type,
     read_file_data
 )
@@ -14,6 +13,8 @@ from data_processing_common import (
     execute_operations,
     process_files_by_date,
     process_files_by_type,
+    build_summary,
+    write_summary_to_log,
 )
 
 from text_data_processing import (
@@ -193,11 +194,9 @@ def main():
         if not silent_mode:
             print("-" * 50)
 
-        exclude_paths = build_exclude_paths(input_path, output_path, log_file=log_file if silent_mode else None)
-
         # Start processing files
         start_time = time.time()
-        file_paths = collect_file_paths(input_path, exclude_paths=exclude_paths)
+        file_paths = collect_file_paths(input_path)
         end_time = time.time()
 
         message = f"Time taken to load file paths: {end_time - start_time:.2f} seconds"
@@ -209,7 +208,7 @@ def main():
         if not silent_mode:
             print("-" * 50)
             print("Directory tree before organizing:")
-            display_directory_tree(input_path, exclude_paths=exclude_paths)
+            display_directory_tree(input_path)
 
             print("*" * 50)
 
@@ -228,9 +227,6 @@ def main():
                     print("*" * 50)
                     print("The file upload was successful. Processing may take a few minutes.")
                     print("*" * 50)
-
-                # Prepare to collect link type statistics
-                link_type_counts = {'hardlink': 0, 'symlink': 0}
 
                 # Separate files by type
                 image_files, text_files = separate_files_by_type(file_paths)
@@ -305,12 +301,15 @@ def main():
                         f.write(message + '\n')
                 else:
                     print(message)
-                execute_operations(
+                results = execute_operations(
                     operations,
                     dry_run=False,
                     silent=silent_mode,
                     log_file=log_file
                 )
+
+                summary_text = build_summary(results, mode)
+                write_summary_to_log(summary_text, log_file=log_file)
 
                 message = "The files have been organized successfully."
                 if silent_mode:
