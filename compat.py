@@ -1,46 +1,93 @@
-from output_manager import OutputManager
-from file_utils import read_file_data as _read_file_data, display_directory_tree as _display_directory_tree
-from data_processing_common import (
-    process_files_by_date as _process_files_by_date,
-    process_files_by_type as _process_files_by_type,
-    execute_operations as _execute_operations,
+"""
+Compatibility layer for migration from data_processing_common.py to modular design.
+
+This module re-exports all public symbols from the new modular structure,
+with deprecation warnings. Import from here only if you need backward compatibility.
+
+MIGRATION GUIDE:
+    Old: from data_processing_common import Operation
+    New: from operation_model import Operation
+
+    Old: from data_processing_common import save_manifest
+    New: from organize_manifest import save_manifest
+
+    Old: from data_processing_common import rollback_operations
+    New: from organize_rollback import rollback_operations
+
+    Old: from data_processing_common import print_operations_summary
+    New: from organize_summary import print_operations_summary
+"""
+
+import warnings
+
+_DEPRECATION_MSG = (
+    "Importing from data_processing_common is deprecated. "
+    "Import from the new modular modules instead: "
+    "operation_model, organize_manifest, organize_rollback, organize_summary"
 )
-from image_data_processing import process_image_files as _process_image_files
-from text_data_processing import process_text_files as _process_text_files
-from main import initialize_models as _initialize_models
 
+from operation_model import (
+    OrganizeMode,
+    ExecutionStrategy,
+    OperationStatus,
+    Operation,
+    legacy_operation_list_to_unified,
+)
 
-def _om(silent=False, log_file=None, dry_run=False, output_manager=None):
-    return OutputManager.from_params(output_manager, silent=silent, log_file=log_file, dry_run=dry_run)
+warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
 
+from organize_manifest import (
+    get_organize_dir,
+    save_manifest,
+    load_manifest,
+    load_latest_manifest,
+)
 
-def read_file_data(file_path, silent=False, log_file=None, output_manager=None):
-    return _read_file_data(file_path, output_manager=_om(silent, log_file, output_manager=output_manager))
+warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
 
+from organize_rollback import (
+    rollback_operations,
+    save_rollback_history,
+)
 
-def display_directory_tree(path, silent=False, log_file=None, output_manager=None):
-    return _display_directory_tree(path, output_manager=_om(silent, log_file, output_manager=output_manager))
+warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
 
+from organize_summary import (
+    generate_operations_summary,
+    print_operations_summary,
+    print_dry_run_preview,
+)
 
-def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, log_file=None, output_manager=None):
-    return _process_files_by_date(file_paths, output_path, output_manager=_om(silent, log_file, dry_run, output_manager))
+warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
 
+from data_processing_common import (
+    sanitize_filename,
+    process_files_by_date,
+    process_files_by_type,
+    compute_operations,
+    execute_operations,
+)
 
-def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None, output_manager=None):
-    return _process_files_by_type(file_paths, output_path, output_manager=_om(silent, log_file, dry_run, output_manager))
+warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
 
-
-def execute_operations(operations, dry_run=False, silent=False, log_file=None, output_manager=None):
-    return _execute_operations(operations, output_manager=_om(silent, log_file, dry_run, output_manager))
-
-
-def process_image_files(image_paths, image_inference, text_inference, silent=False, log_file=None, output_manager=None):
-    return _process_image_files(image_paths, image_inference, text_inference, output_manager=_om(silent, log_file, output_manager=output_manager))
-
-
-def process_text_files(text_tuples, text_inference, silent=False, log_file=None, output_manager=None):
-    return _process_text_files(text_tuples, text_inference, output_manager=_om(silent, log_file, output_manager=output_manager))
-
-
-def initialize_models(silent=False, log_file=None, output_manager=None):
-    return _initialize_models(output_manager=_om(silent, log_file, output_manager=output_manager))
+__all__ = [
+    'OrganizeMode',
+    'ExecutionStrategy',
+    'OperationStatus',
+    'Operation',
+    'legacy_operation_list_to_unified',
+    'get_organize_dir',
+    'save_manifest',
+    'load_manifest',
+    'load_latest_manifest',
+    'rollback_operations',
+    'save_rollback_history',
+    'generate_operations_summary',
+    'print_operations_summary',
+    'print_dry_run_preview',
+    'sanitize_filename',
+    'process_files_by_date',
+    'process_files_by_type',
+    'compute_operations',
+    'execute_operations',
+]

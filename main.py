@@ -15,6 +15,27 @@ from data_processing_common import (
     process_files_by_type,
 )
 
+from operation_model import (
+    Operation,
+    OrganizeMode,
+    OperationStatus,
+)
+
+from organize_manifest import (
+    save_manifest,
+    load_latest_manifest,
+)
+
+from organize_rollback import (
+    rollback_operations,
+    save_rollback_history,
+)
+
+from organize_summary import (
+    print_operations_summary,
+    print_dry_run_preview,
+)
+
 from text_data_processing import (
     process_text_files
 )
@@ -23,7 +44,7 @@ from image_data_processing import (
     process_image_files
 )
 
-from output_manager import OutputManager
+from output_filter import filter_specific_output  # Import the context manager
 from nexa.gguf import NexaVLMInference, NexaTextInference  # Import model classes
 
 def ensure_nltk_data():
@@ -37,15 +58,17 @@ def ensure_nltk_data():
 image_inference = None
 text_inference = None
 
-def initialize_models(output_manager=None):
+def initialize_models():
     """Initialize the models if they haven't been initialized yet."""
-    om = output_manager or OutputManager()
     global image_inference, text_inference
     if image_inference is None or text_inference is None:
+        # Initialize the models
         model_path = "llava-v1.6-vicuna-7b:q4_0"
         model_path_text = "Llama3.2-3B-Instruct:q3_K_M"
 
-        with om.filter_output():
+        # Use the filter_specific_output context manager
+        with filter_specific_output():
+            # Initialize the image inference model
             image_inference = NexaVLMInference(
                 model_path=model_path,
                 local_path=None,
@@ -55,25 +78,32 @@ def initialize_models(output_manager=None):
                 top_k=3,
                 top_p=0.2,
                 profiling=False
+                # add n_ctx if out of context window usage: n_ctx=2048
             )
 
+            # Initialize the text inference model
             text_inference = NexaTextInference(
                 model_path=model_path_text,
                 local_path=None,
                 stop_words=[],
                 temperature=0.5,
-                max_new_tokens=3000,
+                max_new_tokens=3000,  # Adjust as needed
                 top_k=3,
                 top_p=0.3,
                 profiling=False
+                # add n_ctx if out of context window usage: n_ctx=2048
+
             )
-        om.model_init_output()
+        print("**----------------------------------------------**")
+        print("**       Image inference model initialized      **")
+        print("**       Text inference model initialized       **")
+        print("**----------------------------------------------**")
 
 def simulate_directory_tree(operations, base_path):
     """Simulate the directory tree based on the proposed operations."""
     tree = {}
     for op in operations:
-        rel_path = os.path.relpath(op['destination'], base_path)
+        rel_path = os.path.relpath(op.destination_path, base_path)
         parts = rel_path.split(os.sep)
         current_level = tree
         for part in parts:
@@ -82,14 +112,14 @@ def simulate_directory_tree(operations, base_path):
             current_level = current_level[part]
     return tree
 
-def print_simulated_tree(tree, output_manager, prefix=''):
+def print_simulated_tree(tree, prefix=''):
     """Print the simulated directory tree."""
     pointers = ['├── '] * (len(tree) - 1) + ['└── '] if tree else []
     for pointer, key in zip(pointers, tree):
-        output_manager.print(prefix + pointer + key)
-        if tree[key]:
+        print(prefix + pointer + key)
+        if tree[key]:  # If there are subdirectories or files
             extension = '│   ' if pointer == '├── ' else '    '
-            print_simulated_tree(tree[key], output_manager, prefix + extension)
+            print_simulated_tree(tree[key], prefix + extension)
 
 def get_yes_no(prompt):
     """Prompt the user for a yes/no response."""
@@ -126,83 +156,170 @@ def get_mode_selection():
             print("Invalid selection. Please enter 1, 2, or 3. To exit, type '/exit'.")
 
 def main():
+    # Ensure NLTK data is downloaded efficiently and quietly
     ensure_nltk_data()
 
+    # Start with dry run set to True
     dry_run = True
 
+    # Display silent mode explanation before asking
     print("-" * 50)
     print("**NOTE: Silent mode logs all outputs to a text file instead of displaying them in the terminal.")
     silent_mode = get_yes_no("Would you like to enable silent mode? (yes/no): ")
-    log_file = 'operation_log.txt' if silent_mode else None
-
-    output_manager = OutputManager(silent=silent_mode, log_file=log_file, dry_run=dry_run)
+    if silent_mode:
+        log_file = 'operation_log.txt'
+    else:
+        log_file = None
 
     while True:
+        # Paths configuration
         if not silent_mode:
-            output_manager.separator()
+            print("-" * 50)
 
+        # Get input and output paths once per directory
         input_path = input("Enter the path of the directory you want to organize: ").strip()
         while not os.path.exists(input_path):
-            output_manager.error(f"Input path {input_path} does not exist. Please enter a valid path.")
+            message = f"Input path {input_path} does not exist. Please enter a valid path."
+            if silent_mode:
+                with open(log_file, 'a') as f:
+                    f.write(message + '\n')
+            else:
+                print(message)
             input_path = input("Enter the path of the directory you want to organize: ").strip()
 
-        output_manager.info(f"Input path successfully uploaded: {input_path}")
+        # Confirm successful input path
+        message = f"Input path successfully uploaded: {input_path}"
+        if silent_mode:
+            with open(log_file, 'a') as f:
+                f.write(message + '\n')
+        else:
+            print(message)
         if not silent_mode:
-            output_manager.separator()
+            print("-" * 50)
 
+        # Default output path is a folder named "organized_folder" in the same directory as the input path
         output_path = input("Enter the path to store organized files and folders (press Enter to use 'organized_folder' in the input directory): ").strip()
         if not output_path:
+            # Get the parent directory of the input path and append 'organized_folder'
             output_path = os.path.join(os.path.dirname(input_path), 'organized_folder')
 
-        output_manager.info(f"Output path successfully set to: {output_path}")
+        # Confirm successful output path
+        message = f"Output path successfully set to: {output_path}"
+        if silent_mode:
+            with open(log_file, 'a') as f:
+                f.write(message + '\n')
+        else:
+            print(message)
         if not silent_mode:
-            output_manager.separator()
+            print("-" * 50)
 
+        # Check for existing manifest and offer rollback
+        if not silent_mode:
+            latest_manifest = load_latest_manifest(output_path)
+            if latest_manifest is not None:
+                ops, meta = latest_manifest
+                success_ops = [op for op in ops if op.status == OperationStatus.SUCCESS]
+                if success_ops:
+                    print(f"Found previous operation from {meta['timestamp']}")
+                    print(f"  Mode: {meta['mode']}")
+                    print(f"  {len(success_ops)} successful operations can be rolled back")
+                    do_rollback = get_yes_no("Would you like to rollback the previous operation? (yes/no): ")
+                    if do_rollback:
+                        message = "Rolling back previous operation..."
+                        if silent_mode:
+                            with open(log_file, 'a') as f:
+                                f.write(message + '\n')
+                        else:
+                            print(message)
+
+                        rolled_back_ops = rollback_operations(
+                            ops,
+                            silent=silent_mode,
+                            log_file=log_file
+                        )
+
+                        rollback_path = save_rollback_history(
+                            rolled_back_ops,
+                            output_path,
+                            None
+                        )
+                        message = f"Rollback history saved to: {rollback_path}"
+                        if silent_mode:
+                            with open(log_file, 'a') as f:
+                                f.write(message + '\n')
+                        else:
+                            print(message)
+                            print_operations_summary(rolled_back_ops)
+
+                        another_directory = get_yes_no("Would you like to organize another directory? (yes/no): ")
+                        if not another_directory:
+                            break
+                        continue
+
+        # Start processing files
         start_time = time.time()
         file_paths = collect_file_paths(input_path)
         end_time = time.time()
 
-        output_manager.info(f"Time taken to load file paths: {end_time - start_time:.2f} seconds")
+        message = f"Time taken to load file paths: {end_time - start_time:.2f} seconds"
+        if silent_mode:
+            with open(log_file, 'a') as f:
+                f.write(message + '\n')
+        else:
+            print(message)
         if not silent_mode:
-            output_manager.separator()
-            output_manager.info("Directory tree before organizing:")
-            display_directory_tree(input_path, output_manager=output_manager)
+            print("-" * 50)
+            print("Directory tree before organizing:")
+            display_directory_tree(input_path)
 
-            output_manager.separator('*')
+            print("*" * 50)
 
+        # Loop for selecting sorting methods
         while True:
             mode = get_mode_selection()
 
             if mode == 'content':
+                # Proceed with content mode
+                # Initialize models once
                 if not silent_mode:
-                    output_manager.info("Checking if the model is already downloaded. If not, downloading it now.")
-                initialize_models(output_manager=output_manager)
+                    print("Checking if the model is already downloaded. If not, downloading it now.")
+                initialize_models()
 
                 if not silent_mode:
-                    output_manager.separator('*')
-                    output_manager.info("The file upload was successful. Processing may take a few minutes.")
-                    output_manager.separator('*')
+                    print("*" * 50)
+                    print("The file upload was successful. Processing may take a few minutes.")
+                    print("*" * 50)
 
-                link_type_counts = {'hardlink': 0, 'symlink': 0}
-
+                # Separate files by type
                 image_files, text_files = separate_files_by_type(file_paths)
 
+                # Prepare text tuples for processing
                 text_tuples = []
                 for fp in text_files:
-                    text_content = read_file_data(fp, output_manager=output_manager)
+                    # Use read_file_data to read the file content
+                    text_content = read_file_data(fp)
                     if text_content is None:
-                        output_manager.warning(f"Unsupported or unreadable text file format: {fp}")
-                        continue
+                        message = f"Unsupported or unreadable text file format: {fp}"
+                        if silent_mode:
+                            with open(log_file, 'a') as f:
+                                f.write(message + '\n')
+                        else:
+                            print(message)
+                        continue  # Skip unsupported or unreadable files
                     text_tuples.append((fp, text_content))
 
-                data_images = process_image_files(image_files, image_inference, text_inference, output_manager=output_manager)
-                data_texts = process_text_files(text_tuples, text_inference, output_manager=output_manager)
+                # Process files sequentially
+                data_images = process_image_files(image_files, image_inference, text_inference, silent=silent_mode, log_file=log_file)
+                data_texts = process_text_files(text_tuples, text_inference, silent=silent_mode, log_file=log_file)
 
+                # Prepare for copying and renaming
                 renamed_files = set()
                 processed_files = set()
 
+                # Combine all data
                 all_data = data_images + data_texts
 
+                # Compute the operations
                 operations = compute_operations(
                     all_data,
                     output_path,
@@ -211,43 +328,117 @@ def main():
                 )
 
             elif mode == 'date':
-                operations = process_files_by_date(file_paths, output_path, output_manager=output_manager)
+                operations = process_files_by_date(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file)
             elif mode == 'type':
-                operations = process_files_by_type(file_paths, output_path, output_manager=output_manager)
+                operations = process_files_by_type(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file)
             else:
-                output_manager.error("Invalid mode selected.")
+                print("Invalid mode selected.")
                 return
 
-            output_manager.separator()
-            output_manager.info("Proposed directory structure:")
-            if not silent_mode:
-                output_manager.print(os.path.abspath(output_path))
+            mode_enum = OrganizeMode(mode)
+
+            print("-" * 50)
+            message = "Proposed directory structure:"
+            if silent_mode:
+                with open(log_file, 'a') as f:
+                    f.write(message + '\n')
+            else:
+                print(message)
+                print(os.path.abspath(output_path))
                 simulated_tree = simulate_directory_tree(operations, output_path)
-                print_simulated_tree(simulated_tree, output_manager)
-            output_manager.separator()
+                print_simulated_tree(simulated_tree)
+                print("-" * 50)
+                print_dry_run_preview(operations, output_path)
 
             proceed = get_yes_no("Would you like to proceed with these changes? (yes/no): ")
             if proceed:
                 os.makedirs(output_path, exist_ok=True)
 
-                output_manager.info("Performing file operations...")
-                execute_operations(operations, output_manager=output_manager)
+                message = "Performing file operations..."
+                if silent_mode:
+                    with open(log_file, 'a') as f:
+                        f.write(message + '\n')
+                else:
+                    print(message)
 
-                output_manager.separator()
-                output_manager.success("The files have been organized successfully.")
-                output_manager.separator()
+                operations = execute_operations(
+                    operations,
+                    dry_run=False,
+                    silent=silent_mode,
+                    log_file=log_file
+                )
+
+                manifest_path = save_manifest(
+                    operations,
+                    input_path,
+                    output_path,
+                    mode_enum
+                )
+                message = f"Manifest saved to: {manifest_path}"
+                if silent_mode:
+                    with open(log_file, 'a') as f:
+                        f.write(message + '\n')
+                else:
+                    print(message)
+
+                if not silent_mode:
+                    print_operations_summary(operations)
+
+                success_count = sum(1 for op in operations if op.status == OperationStatus.SUCCESS)
+                if success_count > 0:
+                    message = f"The files have been organized successfully. {success_count} files processed."
+                else:
+                    message = "No files were successfully organized."
+
+                if silent_mode:
+                    with open(log_file, 'a') as f:
+                        f.write("-" * 50 + '\n' + message + '\n' + "-" * 50 + '\n')
+                else:
+                    print("-" * 50)
+                    print(message)
+                    print("-" * 50)
+
+                offer_rollback = get_yes_no("Would you like to rollback these changes? (yes/no): ")
+                if offer_rollback:
+                    message = "Rolling back operations..."
+                    if silent_mode:
+                        with open(log_file, 'a') as f:
+                            f.write(message + '\n')
+                    else:
+                        print(message)
+
+                    rolled_back_ops = rollback_operations(
+                        operations,
+                        silent=silent_mode,
+                        log_file=log_file
+                    )
+
+                    rollback_path = save_rollback_history(
+                        rolled_back_ops,
+                        output_path,
+                        manifest_path
+                    )
+                    message = f"Rollback history saved to: {rollback_path}"
+                    if silent_mode:
+                        with open(log_file, 'a') as f:
+                            f.write(message + '\n')
+                    else:
+                        print(message)
+                        print_operations_summary(rolled_back_ops)
+
                 break
             else:
                 another_sort = get_yes_no("Would you like to choose another sorting method? (yes/no): ")
                 if another_sort:
                     continue
                 else:
-                    output_manager.info("Operation canceled by the user.")
+                    print("Operation canceled by the user.")
                     break
 
+        # Ask if the user wants to organize another directory
         another_directory = get_yes_no("Would you like to organize another directory? (yes/no): ")
         if not another_directory:
-            break
+            break  # Exit the main loop
 
 
 if __name__ == '__main__':

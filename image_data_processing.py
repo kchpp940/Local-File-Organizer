@@ -4,8 +4,8 @@ import time
 from nltk.tokenize import word_tokenize
 from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
-from data_processing_common import sanitize_filename
-from output_manager import OutputManager
+from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
+from data_processing_common import sanitize_filename  # Import sanitize_filename
 
 def get_text_from_generator(generator):
     """Extract text from the generator response."""
@@ -22,20 +22,29 @@ def get_text_from_generator(generator):
         pass
     return response_text
 
-def process_single_image(image_path, image_inference, text_inference, output_manager=None):
+def process_single_image(image_path, image_inference, text_inference, silent=False, log_file=None):
     """Process a single image file to generate metadata."""
-    om = output_manager or OutputManager()
     start_time = time.time()
 
-    with om.progress_context() as progress:
+    # Create a Progress instance for this file
+    with Progress(
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        TimeElapsedColumn()
+    ) as progress:
         task_id = progress.add_task(f"Processing {os.path.basename(image_path)}", total=1.0)
         foldername, filename, description = generate_image_metadata(image_path, progress, task_id, image_inference, text_inference)
-
+    
     end_time = time.time()
     time_taken = end_time - start_time
 
     message = f"File: {image_path}\nTime taken: {time_taken:.2f} seconds\nDescription: {description}\nFolder name: {foldername}\nGenerated filename: {filename}\n"
-    om.print(message)
+    if silent:
+        if log_file:
+            with open(log_file, 'a') as f:
+                f.write(message + '\n')
+    else:
+        print(message)
     return {
         'file_path': image_path,
         'foldername': foldername,
@@ -43,11 +52,11 @@ def process_single_image(image_path, image_inference, text_inference, output_man
         'description': description
     }
 
-def process_image_files(image_paths, image_inference, text_inference, output_manager=None):
+def process_image_files(image_paths, image_inference, text_inference, silent=False, log_file=None):
     """Process image files sequentially."""
     data_list = []
     for image_path in image_paths:
-        data = process_single_image(image_path, image_inference, text_inference, output_manager=output_manager)
+        data = process_single_image(image_path, image_inference, text_inference, silent=silent, log_file=log_file)
         data_list.append(data)
     return data_list
 

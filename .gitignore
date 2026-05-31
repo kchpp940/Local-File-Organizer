@@ -15,7 +15,6 @@ venv/
 
 # Ignore log files and temporary files
 *.log
-*_log.txt
 *.tmp
 *.swp
 

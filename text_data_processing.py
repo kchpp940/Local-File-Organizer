@@ -6,8 +6,8 @@ from nltk.tokenize import word_tokenize, sent_tokenize
 from nltk.corpus import stopwords
 from nltk.probability import FreqDist
 from nltk.stem import WordNetLemmatizer
+from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
 from data_processing_common import sanitize_filename
-from output_manager import OutputManager
 
 def summarize_text_content(text, text_inference):
     """Summarize the given text content."""
@@ -22,13 +22,17 @@ Summary:"""
     summary = response['choices'][0]['text'].strip()
     return summary
 
-def process_single_text_file(args, text_inference, output_manager=None):
+def process_single_text_file(args, text_inference, silent=False, log_file=None):
     """Process a single text file to generate metadata."""
-    om = output_manager or OutputManager()
     file_path, text = args
     start_time = time.time()
 
-    with om.progress_context() as progress:
+    # Create a Progress instance for this file
+    with Progress(
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        TimeElapsedColumn()
+    ) as progress:
         task_id = progress.add_task(f"Processing {os.path.basename(file_path)}", total=1.0)
         foldername, filename, description = generate_text_metadata(text, file_path, progress, task_id, text_inference)
 
@@ -36,7 +40,12 @@ def process_single_text_file(args, text_inference, output_manager=None):
     time_taken = end_time - start_time
 
     message = f"File: {file_path}\nTime taken: {time_taken:.2f} seconds\nDescription: {description}\nFolder name: {foldername}\nGenerated filename: {filename}\n"
-    om.print(message)
+    if silent:
+        if log_file:
+            with open(log_file, 'a') as f:
+                f.write(message + '\n')
+    else:
+        print(message)
     return {
         'file_path': file_path,
         'foldername': foldername,
@@ -44,11 +53,11 @@ def process_single_text_file(args, text_inference, output_manager=None):
         'description': description
     }
 
-def process_text_files(text_tuples, text_inference, output_manager=None):
+def process_text_files(text_tuples, text_inference, silent=False, log_file=None):
     """Process text files sequentially."""
     results = []
     for args in text_tuples:
-        data = process_single_text_file(args, text_inference, output_manager=output_manager)
+        data = process_single_text_file(args, text_inference, silent=silent, log_file=log_file)
         results.append(data)
     return results
 

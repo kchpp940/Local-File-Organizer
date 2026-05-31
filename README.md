@@ -63,33 +63,55 @@ After:
 
 Please update the project by deleting the original project folder and reinstalling the requirements. Refer to the installation guide from Step 4.
 
-## API Migration Guide (for developers)
+## Module Migration Guide (Developers) 🔧
 
-Output management has been refactored into a unified `OutputManager`. All print/log/progress operations now go through a single interface.
+As of v0.0.3, the monolithic `data_processing_common.py` has been split into modular components:
 
-**New recommended way** (pass OutputManager explicitly):
+| Functionality | Old Import | New Import |
+|---------------|-----------|------------|
+| **Data Model** | `from data_processing_common import Operation, OrganizeMode` | `from operation_model import Operation, OrganizeMode` |
+| **Manifest IO** | `from data_processing_common import save_manifest, load_manifest` | `from organize_manifest import save_manifest, load_manifest` |
+| **Rollback** | `from data_processing_common import rollback_operations` | `from organize_rollback import rollback_operations` |
+| **Summary/Preview** | `from data_processing_common import print_operations_summary` | `from organize_summary import print_operations_summary` |
+| **File Classification** | `from data_processing_common import process_files_by_date` | `from data_processing_common import process_files_by_date` *(unchanged)* |
+| **Execution** | `from data_processing_common import execute_operations` | `from data_processing_common import execute_operations` *(unchanged)* |
+
+### Import Methods
+
+Three ways to import — pick the one that fits your use case:
 
 ```python
-from output_manager import OutputManager
-from data_processing_common import execute_operations
+# 1. Package-level import (recommended for external consumers)
+#    Add project root to sys.path, then import from __init__:
+import sys
+sys.path.insert(0, '/path/to/Local-File-Organizer')
+import __init__ as lfo
+op = lfo.Operation(source_path='/a', destination_path='/b',
+                   mode_source=lfo.OrganizeMode.DATE,
+                   classification_reason='by date')
+lfo.save_manifest([op], '/input', '/output', lfo.OrganizeMode.DATE)
 
-om = OutputManager(silent=True, log_file='batch.log', dry_run=True)
-execute_operations(operations, output_manager=om)
+# 2. Direct module import (recommended for internal code)
+from operation_model import Operation, OrganizeMode
+from organize_manifest import save_manifest
+from organize_rollback import rollback_operations
+from organize_summary import print_operations_summary
+
+# 3. Compat shim (backward compatibility, shows DeprecationWarning)
+from compat import Operation, save_manifest, rollback_operations
 ```
 
-**Legacy compatibility** (old `silent`/`log_file`/`dry_run` parameters still work via compat wrappers):
+### Legacy Format Conversion
+
+The `Operation` model automatically detects and converts legacy format dicts:
 
 ```python
-# Option 1: import from package root (recommended for backward compat)
-from compat import execute_operations
-execute_operations(operations, silent=True, log_file='batch.log', dry_run=True)
+# Old format (source/destination/link_type)
+legacy_op = {'source': '/a.txt', 'destination': '/b.txt', 'link_type': 'hardlink'}
 
-# Option 2: import directly from __init__
-from __init__ import execute_operations
-execute_operations(operations, silent=True, log_file='batch.log', dry_run=True)
+# New format (source_path/destination_path)
+new_op = Operation.from_dict(legacy_op)  # Automatically detects legacy format
 ```
-
-Core business functions in `data_processing_common.py`, `image_data_processing.py`, `text_data_processing.py`, and `file_utils.py` only accept `output_manager` now. Legacy parameters are handled exclusively by `compat.py` wrappers.
 
 
 ## Roadmap 📅
