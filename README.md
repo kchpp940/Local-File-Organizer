@@ -63,6 +63,34 @@ After:
 
 Please update the project by deleting the original project folder and reinstalling the requirements. Refer to the installation guide from Step 4.
 
+## API Migration Guide (for developers)
+
+Output management has been refactored into a unified `OutputManager`. All print/log/progress operations now go through a single interface.
+
+**New recommended way** (pass OutputManager explicitly):
+
+```python
+from output_manager import OutputManager
+from data_processing_common import execute_operations
+
+om = OutputManager(silent=True, log_file='batch.log', dry_run=True)
+execute_operations(operations, output_manager=om)
+```
+
+**Legacy compatibility** (old `silent`/`log_file`/`dry_run` parameters still work via compat wrappers):
+
+```python
+# Option 1: import from package root (recommended for backward compat)
+from compat import execute_operations
+execute_operations(operations, silent=True, log_file='batch.log', dry_run=True)
+
+# Option 2: import directly from __init__
+from __init__ import execute_operations
+execute_operations(operations, silent=True, log_file='batch.log', dry_run=True)
+```
+
+Core business functions in `data_processing_common.py`, `image_data_processing.py`, `text_data_processing.py`, and `file_utils.py` only accept `output_manager` now. Legacy parameters are handled exclusively by `compat.py` wrappers.
+
 
 ## Roadmap 📅
 
