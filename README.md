@@ -94,12 +94,12 @@ The best part? All AI processing happens 100% on your local device using the [Ne
 
 ## Supported File Types 📁
 
-- **Images:** `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`
-- **Text Files:** `.txt`, `.docx`, `.md`
-- **Spreadsheets:** `.xlsx`, `.csv`
-- **Presentations:** `.ppt`, `.pptx`
+- **Images:** `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tiff`
+- **Plain Text:** `.txt`, `.md`
+- **Documents:** `.docx`, `.doc`
 - **PDFs:** `.pdf`
-
+- **Spreadsheets:** `.xls`, `.xlsx`, `.csv`
+- **Presentations:** `.ppt`, `.pptx`
 ## Prerequisites 💻
 
 - **Operating System:** Compatible with Windows, macOS, and Linux.

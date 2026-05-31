@@ -13,8 +13,6 @@ from data_processing_common import (
     execute_operations,
     process_files_by_date,
     process_files_by_type,
-    build_summary,
-    write_summary_to_log,
 )
 
 from text_data_processing import (
@@ -228,6 +226,9 @@ def main():
                     print("The file upload was successful. Processing may take a few minutes.")
                     print("*" * 50)
 
+                # Prepare to collect link type statistics
+                link_type_counts = {'hardlink': 0, 'symlink': 0}
+
                 # Separate files by type
                 image_files, text_files = separate_files_by_type(file_paths)
 
@@ -301,15 +302,12 @@ def main():
                         f.write(message + '\n')
                 else:
                     print(message)
-                results = execute_operations(
+                execute_operations(
                     operations,
                     dry_run=False,
                     silent=silent_mode,
                     log_file=log_file
                 )
-
-                summary_text = build_summary(results, mode)
-                write_summary_to_log(summary_text, log_file=log_file)
 
                 message = "The files have been organized successfully."
                 if silent_mode:
