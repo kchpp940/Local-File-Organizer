@@ -1,5 +1,6 @@
 import os
 import time
+import copy
 
 from file_utils import (
     display_directory_tree,
@@ -13,8 +14,6 @@ from data_processing_common import (
     execute_operations,
     process_files_by_date,
     process_files_by_type,
-    build_summary,
-    FileOperationResult,
 )
 
 from text_data_processing import (
@@ -25,31 +24,39 @@ from image_data_processing import (
     process_image_files
 )
 
-from output_filter import filter_specific_output  # Import the context manager
-from nexa.gguf import NexaVLMInference, NexaTextInference  # Import model classes
+from output_filter import filter_specific_output
+from nexa.gguf import NexaVLMInference, NexaTextInference
+
+from profile_manager import (
+    list_profiles,
+    get_profile,
+    save_profile,
+    delete_profile,
+    apply_profile,
+    get_default_profile,
+    build_profile_payload,
+    save_profile_from_payload,
+    ValidationError,
+)
+
+image_inference = None
+text_inference = None
+
 
 def ensure_nltk_data():
-    """Ensure that NLTK data is downloaded efficiently and quietly."""
     import nltk
     nltk.download('stopwords', quiet=True)
     nltk.download('punkt', quiet=True)
     nltk.download('wordnet', quiet=True)
 
-# Initialize models
-image_inference = None
-text_inference = None
 
 def initialize_models():
-    """Initialize the models if they haven't been initialized yet."""
     global image_inference, text_inference
     if image_inference is None or text_inference is None:
-        # Initialize the models
         model_path = "llava-v1.6-vicuna-7b:q4_0"
         model_path_text = "Llama3.2-3B-Instruct:q3_K_M"
 
-        # Use the filter_specific_output context manager
         with filter_specific_output():
-            # Initialize the image inference model
             image_inference = NexaVLMInference(
                 model_path=model_path,
                 local_path=None,
@@ -59,29 +66,25 @@ def initialize_models():
                 top_k=3,
                 top_p=0.2,
                 profiling=False
-                # add n_ctx if out of context window usage: n_ctx=2048
             )
 
-            # Initialize the text inference model
             text_inference = NexaTextInference(
                 model_path=model_path_text,
                 local_path=None,
                 stop_words=[],
                 temperature=0.5,
-                max_new_tokens=3000,  # Adjust as needed
+                max_new_tokens=3000,
                 top_k=3,
                 top_p=0.3,
                 profiling=False
-                # add n_ctx if out of context window usage: n_ctx=2048
-
             )
         print("**----------------------------------------------**")
         print("**       Image inference model initialized      **")
         print("**       Text inference model initialized       **")
         print("**----------------------------------------------**")
 
+
 def simulate_directory_tree(operations, base_path):
-    """Simulate the directory tree based on the proposed operations."""
     tree = {}
     for op in operations:
         rel_path = os.path.relpath(op['destination'], base_path)
@@ -93,17 +96,17 @@ def simulate_directory_tree(operations, base_path):
             current_level = current_level[part]
     return tree
 
+
 def print_simulated_tree(tree, prefix=''):
-    """Print the simulated directory tree."""
     pointers = ['├── '] * (len(tree) - 1) + ['└── '] if tree else []
     for pointer, key in zip(pointers, tree):
         print(prefix + pointer + key)
-        if tree[key]:  # If there are subdirectories or files
+        if tree[key]:
             extension = '│   ' if pointer == '├── ' else '    '
             print_simulated_tree(tree[key], prefix + extension)
 
+
 def get_yes_no(prompt):
-    """Prompt the user for a yes/no response."""
     while True:
         response = input(prompt).strip().lower()
         if response in ('yes', 'y'):
@@ -116,8 +119,8 @@ def get_yes_no(prompt):
         else:
             print("Please enter 'yes' or 'no'. To exit, type '/exit'.")
 
+
 def get_mode_selection():
-    """Prompt the user to select a mode."""
     while True:
         print("Please choose the mode to organize your files:")
         print("1. By Content")
@@ -136,28 +139,223 @@ def get_mode_selection():
         else:
             print("Invalid selection. Please enter 1, 2, or 3. To exit, type '/exit'.")
 
+
+def prompt_save_profile(active_profile):
+    save = get_yes_no("\nWould you like to save these settings as a profile for future use? (yes/no): ")
+    if not save:
+        return
+
+    while True:
+        name = input("Enter a name for this profile: ").strip()
+        if not name:
+            print("Profile name cannot be empty.")
+            continue
+
+        existing = get_profile(name)
+        if existing:
+            overwrite = get_yes_no(f"Profile '{name}' already exists. Overwrite? (yes/no): ")
+            if not overwrite:
+                continue
+
+        try:
+            save_profile_from_payload(name, active_profile, overwrite=True)
+            print(f"\nProfile '{name}' saved successfully!")
+            break
+        except ValidationError as e:
+            print(f"Error saving profile: {e}")
+
+
+def prompt_load_profile():
+    profiles = list_profiles()
+    if not profiles:
+        return None, None
+
+    print("\nSaved profiles:")
+    for i, name in enumerate(profiles, 1):
+        print(f"  {i}. {name}")
+
+    while True:
+        choice = input("\nEnter profile number to load (or press Enter to skip): ").strip()
+        if not choice:
+            return None, None
+        try:
+            idx = int(choice) - 1
+            if 0 <= idx < len(profiles):
+                name = profiles[idx]
+                return name, get_profile(name)
+            else:
+                print("Invalid number.")
+        except ValueError:
+            print("Please enter a valid number.")
+
+
+def display_profile_summary(profile):
+    mode_names = {'content': 'By Content', 'date': 'By Date', 'type': 'By Type'}
+    print(f"  Mode: {mode_names.get(profile['mode'], profile['mode'])}")
+    print(f"  Output path: {profile['output_path'] or 'Default (organized_folder in input directory)'}")
+    print(f"  Silent mode: {'Enabled' if profile['silent_mode'] else 'Disabled'}")
+
+
+def profile_intro_menu():
+    print("\n" + "=" * 50)
+    print("         FILE ORGANIZER")
+    print("=" * 50)
+    profiles = list_profiles()
+
+    print("\n1. Start with saved profile")
+    print("2. Manual configuration")
+    if profiles:
+        print(f"   ({len(profiles)} saved profile{'s' if len(profiles) > 1 else ''} available)")
+    print("3. Manage profiles (view/delete)")
+    print("4. Exit")
+
+    while True:
+        choice = input("\nEnter your choice (1-4): ").strip()
+        if choice == '1':
+            if not profiles:
+                print("\nNo saved profiles. Starting manual configuration.")
+                return None, None
+            name, profile = prompt_load_profile()
+            if profile:
+                print(f"\nLoaded profile: {name}")
+                display_profile_summary(profile)
+                return name, profile
+            return None, None
+        elif choice == '2':
+            return None, None
+        elif choice == '3':
+            manage_profiles_menu()
+            profiles = list_profiles()
+        elif choice == '4':
+            print("Exiting program.")
+            exit()
+        else:
+            print("Invalid choice. Please enter 1-4.")
+
+
+def manage_profiles_menu():
+    while True:
+        print("\n" + "-" * 50)
+        print("         MANAGE PROFILES")
+        print("-" * 50)
+        profiles = list_profiles()
+
+        if not profiles:
+            print("\nNo saved profiles.")
+        else:
+            print("\nSaved profiles:")
+            for i, name in enumerate(profiles, 1):
+                print(f"  {i}. {name}")
+
+        print("\n1. View profile details")
+        print("2. Delete profile")
+        print("3. Back to main menu")
+
+        choice = input("\nEnter choice (1-3): ").strip()
+
+        if choice == '1':
+            if not profiles:
+                continue
+            try:
+                idx = int(input("Profile number to view: ")) - 1
+                if 0 <= idx < len(profiles):
+                    profile = get_profile(profiles[idx])
+                    print("-" * 50)
+                    print(f"Profile: {profile['name']}")
+                    print("-" * 50)
+                    display_profile_summary(profile)
+                    print("  File type rules:")
+                    rules = profile['file_type_rules']
+                    print(f"    Image extensions: {', '.join(rules['image_extensions'])}")
+                    print(f"    Text extensions: {', '.join(rules['text_extensions'])}")
+                    print("-" * 50)
+                else:
+                    print("Invalid number.")
+            except ValueError:
+                print("Please enter a valid number.")
+
+        elif choice == '2':
+            if not profiles:
+                continue
+            try:
+                idx = int(input("Profile number to delete: ")) - 1
+                if 0 <= idx < len(profiles):
+                    name = profiles[idx]
+                    if get_yes_no(f"Delete profile '{name}'? (yes/no): "):
+                        if delete_profile(name):
+                            print(f"Profile '{name}' deleted.")
+                else:
+                    print("Invalid number.")
+            except ValueError:
+                print("Please enter a valid number.")
+
+        elif choice == '3':
+            break
+
+        else:
+            print("Invalid choice. Please enter 1-3.")
+
+
+def prompt_file_type_rules_quick():
+    default = get_default_profile()['file_type_rules']
+    if get_yes_no("\nUse default file type rules? (yes/no): "):
+        return default
+
+    rules = copy.deepcopy(default)
+
+    print(f"\nCurrent image extensions: {', '.join(rules['image_extensions'])}")
+    new_exts = input("Enter new image extensions (comma-separated, Enter to keep): ").strip()
+    if new_exts:
+        rules['image_extensions'] = [
+            e.strip().lower() if e.strip().startswith('.') else '.' + e.strip().lower()
+            for e in new_exts.split(',') if e.strip()
+        ]
+
+    print(f"\nCurrent text extensions: {', '.join(rules['text_extensions'])}")
+    new_exts = input("Enter new text extensions (comma-separated, Enter to keep): ").strip()
+    if new_exts:
+        rules['text_extensions'] = [
+            e.strip().lower() if e.strip().startswith('.') else '.' + e.strip().lower()
+            for e in new_exts.split(',') if e.strip()
+        ]
+
+    return rules
+
+
 def main():
-    # Ensure NLTK data is downloaded efficiently and quietly
     ensure_nltk_data()
 
-    # Start with dry run set to True
+    profile_name, loaded_profile = profile_intro_menu()
+
+    active_profile = None
+    is_loaded_profile = False
+
+    if loaded_profile:
+        active_profile = copy.deepcopy(loaded_profile)
+        is_loaded_profile = True
+        print(f"\nUsing profile: {profile_name}")
+    else:
+        active_profile = get_default_profile()
+
     dry_run = True
 
-    # Display silent mode explanation before asking
-    print("-" * 50)
-    print("**NOTE: Silent mode logs all outputs to a text file instead of displaying them in the terminal.")
-    silent_mode = get_yes_no("Would you like to enable silent mode? (yes/no): ")
+    if not is_loaded_profile:
+        print("-" * 50)
+        print("**NOTE: Silent mode logs all outputs to a text file instead of displaying them in the terminal.")
+        silent_mode = get_yes_no("Would you like to enable silent mode? (yes/no): ")
+        active_profile['silent_mode'] = silent_mode
+
+    silent_mode = active_profile['silent_mode']
+
     if silent_mode:
         log_file = 'operation_log.txt'
     else:
         log_file = None
 
     while True:
-        # Paths configuration
         if not silent_mode:
             print("-" * 50)
 
-        # Get input and output paths once per directory
         input_path = input("Enter the path of the directory you want to organize: ").strip()
         while not os.path.exists(input_path):
             message = f"Input path {input_path} does not exist. Please enter a valid path."
@@ -168,7 +366,6 @@ def main():
                 print(message)
             input_path = input("Enter the path of the directory you want to organize: ").strip()
 
-        # Confirm successful input path
         message = f"Input path successfully uploaded: {input_path}"
         if silent_mode:
             with open(log_file, 'a') as f:
@@ -178,14 +375,17 @@ def main():
         if not silent_mode:
             print("-" * 50)
 
-        # Default output path is a folder named "organized_folder" in the same directory as the input path
-        output_path = input("Enter the path to store organized files and folders (press Enter to use 'organized_folder' in the input directory): ").strip()
-        if not output_path:
-            # Get the parent directory of the input path and append 'organized_folder'
-            output_path = os.path.join(os.path.dirname(input_path), 'organized_folder')
+        if is_loaded_profile and active_profile['output_path']:
+            output_path = active_profile['output_path']
+            message = f"Output path from profile: {output_path}"
+        else:
+            output_path = input("Enter the path to store organized files and folders (press Enter to use 'organized_folder' in the input directory): ").strip()
+            if not output_path:
+                output_path = os.path.join(os.path.dirname(input_path), 'organized_folder')
+            message = f"Output path successfully set to: {output_path}"
+            if not is_loaded_profile:
+                active_profile['output_path'] = output_path
 
-        # Confirm successful output path
-        message = f"Output path successfully set to: {output_path}"
         if silent_mode:
             with open(log_file, 'a') as f:
                 f.write(message + '\n')
@@ -194,7 +394,12 @@ def main():
         if not silent_mode:
             print("-" * 50)
 
-        # Start processing files
+        if not is_loaded_profile:
+            file_type_rules = prompt_file_type_rules_quick()
+            active_profile['file_type_rules'] = file_type_rules
+        else:
+            file_type_rules = active_profile['file_type_rules']
+
         start_time = time.time()
         file_paths = collect_file_paths(input_path)
         end_time = time.time()
@@ -209,16 +414,18 @@ def main():
             print("-" * 50)
             print("Directory tree before organizing:")
             display_directory_tree(input_path)
-
             print("*" * 50)
 
-        # Loop for selecting sorting methods
         while True:
-            mode = get_mode_selection()
+            if is_loaded_profile:
+                mode = active_profile['mode']
+                mode_name = {'content': 'By Content', 'date': 'By Date', 'type': 'By Type'}.get(mode, mode)
+                print(f"Mode from profile: {mode_name}")
+            else:
+                mode = get_mode_selection()
+                active_profile['mode'] = mode
 
             if mode == 'content':
-                # Proceed with content mode
-                # Initialize models once
                 if not silent_mode:
                     print("Checking if the model is already downloaded. If not, downloading it now.")
                 initialize_models()
@@ -228,16 +435,12 @@ def main():
                     print("The file upload was successful. Processing may take a few minutes.")
                     print("*" * 50)
 
-                # Prepare to collect link type statistics
                 link_type_counts = {'hardlink': 0, 'symlink': 0}
 
-                # Separate files by type
-                image_files, text_files = separate_files_by_type(file_paths)
+                image_files, text_files = separate_files_by_type(file_paths, file_type_rules)
 
-                # Prepare text tuples for processing
                 text_tuples = []
                 for fp in text_files:
-                    # Use read_file_data to read the file content
                     text_content = read_file_data(fp)
                     if text_content is None:
                         message = f"Unsupported or unreadable text file format: {fp}"
@@ -246,21 +449,17 @@ def main():
                                 f.write(message + '\n')
                         else:
                             print(message)
-                        continue  # Skip unsupported or unreadable files
+                        continue
                     text_tuples.append((fp, text_content))
 
-                # Process files sequentially
                 data_images = process_image_files(image_files, image_inference, text_inference, silent=silent_mode, log_file=log_file)
                 data_texts = process_text_files(text_tuples, text_inference, silent=silent_mode, log_file=log_file)
 
-                # Prepare for copying and renaming
                 renamed_files = set()
                 processed_files = set()
 
-                # Combine all data
                 all_data = data_images + data_texts
 
-                # Compute the operations
                 operations = compute_operations(
                     all_data,
                     output_path,
@@ -269,16 +468,13 @@ def main():
                 )
 
             elif mode == 'date':
-                # Process files by date
                 operations = process_files_by_date(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file)
             elif mode == 'type':
-                # Process files by type
-                operations = process_files_by_type(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file)
+                operations = process_files_by_type(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file, file_type_rules=file_type_rules)
             else:
                 print("Invalid mode selected.")
                 return
 
-            # Simulate and display the proposed directory tree
             print("-" * 50)
             message = "Proposed directory structure:"
             if silent_mode:
@@ -291,32 +487,22 @@ def main():
                 print_simulated_tree(simulated_tree)
                 print("-" * 50)
 
-            # Ask user if they want to proceed
             proceed = get_yes_no("Would you like to proceed with these changes? (yes/no): ")
             if proceed:
-                # Create the output directory now
                 os.makedirs(output_path, exist_ok=True)
 
-                # Perform the actual file operations
                 message = "Performing file operations..."
                 if silent_mode:
                     with open(log_file, 'a') as f:
                         f.write(message + '\n')
                 else:
                     print(message)
-                results = execute_operations(
+                execute_operations(
                     operations,
                     dry_run=False,
                     silent=silent_mode,
                     log_file=log_file
                 )
-
-                summary = build_summary(results)
-                if silent_mode:
-                    with open(log_file, 'a') as f:
-                        f.write(summary + '\n')
-                else:
-                    print(summary)
 
                 message = "The files have been organized successfully."
                 if silent_mode:
@@ -326,20 +512,29 @@ def main():
                     print("-" * 50)
                     print(message)
                     print("-" * 50)
-                break  # Exit the sorting method loop after successful operation
+
+                if not is_loaded_profile:
+                    active_profile = build_profile_payload(
+                        mode=active_profile['mode'],
+                        output_path=active_profile['output_path'],
+                        silent_mode=active_profile['silent_mode'],
+                        file_type_rules=active_profile['file_type_rules']
+                    )
+                    prompt_save_profile(active_profile)
+
+                break
             else:
-                # Ask if the user wants to try another sorting method
                 another_sort = get_yes_no("Would you like to choose another sorting method? (yes/no): ")
                 if another_sort:
-                    continue  # Loop back to mode selection
+                    is_loaded_profile = False
+                    continue
                 else:
                     print("Operation canceled by the user.")
-                    break  # Exit the sorting method loop
+                    break
 
-        # Ask if the user wants to organize another directory
         another_directory = get_yes_no("Would you like to organize another directory? (yes/no): ")
         if not another_directory:
-            break  # Exit the main loop
+            break
 
 
 if __name__ == '__main__':

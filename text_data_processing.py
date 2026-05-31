@@ -7,6 +7,7 @@ from nltk.corpus import stopwords
 from nltk.probability import FreqDist
 from nltk.stem import WordNetLemmatizer
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
+from data_processing_common import sanitize_filename
 
 def summarize_text_content(text, text_inference):
     """Summarize the given text content."""
@@ -120,27 +121,61 @@ Category:"""
     foldername = re.sub(r'^Category:\s*', '', foldername, flags=re.IGNORECASE).strip()
     progress.update(task_id, advance=1 / total_steps)
 
+    # Remove unwanted words and stopwords
+    unwanted_words = set([
+        'the', 'and', 'based', 'generated', 'this', 'is', 'filename', 'file', 'document', 'text', 'output', 'only', 'below', 'category',
+        'summary', 'key', 'details', 'information', 'note', 'notes', 'main', 'ideas', 'concepts', 'in', 'on', 'of', 'with', 'by', 'for',
+        'to', 'from', 'a', 'an', 'as', 'at', 'i', 'we', 'you', 'they', 'he', 'she', 'it', 'that', 'which', 'are', 'were', 'was', 'be',
+        'have', 'has', 'had', 'do', 'does', 'did', 'but', 'if', 'or', 'because', 'about', 'into', 'through', 'during', 'before', 'after',
+        'above', 'below', 'any', 'each', 'few', 'more', 'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'same', 'so',
+        'than', 'too', 'very', 's', 't', 'can', 'will', 'just', 'don', 'should', 'now', 'new', 'depicts', 'show', 'shows', 'display',
+        'illustrates', 'presents', 'features', 'provides', 'covers', 'includes', 'discusses', 'demonstrates', 'describes'
+    ])
+    stop_words = set(stopwords.words('english'))
+    all_unwanted_words = unwanted_words.union(stop_words)
     lemmatizer = WordNetLemmatizer()
 
+    # Function to clean and process the AI output
     def clean_ai_output(text, max_words):
+        # Remove special characters and numbers
         text = re.sub(r'[^\w\s]', ' ', text)
         text = re.sub(r'\d+', '', text)
         text = text.strip()
+        # Split concatenated words (e.g., 'mathOperations' -> 'math Operations')
         text = re.sub(r'([a-z])([A-Z])', r'\1 \2', text)
+        # Tokenize and lemmatize words
         words = word_tokenize(text)
         words = [word.lower() for word in words if word.isalpha()]
         words = [lemmatizer.lemmatize(word) for word in words]
-        stop_words = set(stopwords.words('english'))
+        # Remove unwanted words and duplicates
         filtered_words = []
         seen = set()
         for word in words:
-            if word not in stop_words and word not in seen:
+            if word not in all_unwanted_words and word not in seen:
                 filtered_words.append(word)
                 seen.add(word)
+        # Limit to max words
         filtered_words = filtered_words[:max_words]
         return '_'.join(filtered_words)
 
-    raw_filename = clean_ai_output(filename, max_words=3)
-    raw_foldername = clean_ai_output(foldername, max_words=2)
+    # Process filename
+    filename = clean_ai_output(filename, max_words=3)
+    if not filename or filename.lower() in ('untitled', ''):
+        # Use keywords from the description
+        filename = clean_ai_output(description, max_words=3)
+    if not filename:
+        filename = 'document_' + os.path.splitext(os.path.basename(file_path))[0]
 
-    return raw_foldername, raw_filename, description
+    sanitized_filename = sanitize_filename(filename, max_words=3)
+
+    # Process foldername
+    foldername = clean_ai_output(foldername, max_words=2)
+    if not foldername or foldername.lower() in ('untitled', ''):
+        # Attempt to extract keywords from the description
+        foldername = clean_ai_output(description, max_words=2)
+        if not foldername:
+            foldername = 'documents'
+
+    sanitized_foldername = sanitize_filename(foldername, max_words=2)
+
+    return sanitized_foldername, sanitized_filename, description

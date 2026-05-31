@@ -5,6 +5,7 @@ from nltk.tokenize import word_tokenize
 from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
+from data_processing_common import sanitize_filename  # Import sanitize_filename
 
 def get_text_from_generator(generator):
     """Extract text from the generator response."""
@@ -121,28 +122,61 @@ Category:"""
     foldername = re.sub(r'^Category:\s*', '', foldername, flags=re.IGNORECASE).strip()
     progress.update(task_id, advance=1 / total_steps)
 
+    # Remove any unwanted words and stopwords
+    unwanted_words = set([
+        'the', 'and', 'based', 'generated', 'this', 'is', 'filename', 'file', 'image', 'picture', 'photo',
+        'folder', 'category', 'output', 'only', 'below', 'text', 'jpg', 'png', 'jpeg', 'gif', 'bmp', 'svg',
+        'logo', 'in', 'on', 'of', 'with', 'by', 'for', 'to', 'from', 'a', 'an', 'as', 'at', 'red', 'blue',
+        'green', 'color', 'colors', 'colored', 'text', 'graphic', 'graphics', 'main', 'subject', 'important',
+        'details', 'description', 'depicts', 'show', 'shows', 'display', 'illustrates', 'presents', 'features',
+        'provides', 'covers', 'includes', 'demonstrates', 'describes'
+    ])
+    stop_words = set(stopwords.words('english'))
+    all_unwanted_words = unwanted_words.union(stop_words)
     lemmatizer = WordNetLemmatizer()
 
+    # Function to clean and process the AI output
     def clean_ai_output(text, max_words):
-        text = re.sub(r'\.\w{1,4}$', '', text)
-        text = re.sub(r'[^\w\s]', ' ', text)
-        text = re.sub(r'\d+', '', text)
+        # Remove file extensions and special characters
+        text = re.sub(r'\.\w{1,4}$', '', text)  # Remove file extensions like .jpg, .png
+        text = re.sub(r'[^\w\s]', ' ', text)  # Remove special characters
+        text = re.sub(r'\d+', '', text)  # Remove digits
         text = text.strip()
+        # Split concatenated words (e.g., 'GoogleChrome' -> 'Google Chrome')
         text = re.sub(r'([a-z])([A-Z])', r'\1 \2', text)
+        # Tokenize and lemmatize words
         words = word_tokenize(text)
         words = [word.lower() for word in words if word.isalpha()]
         words = [lemmatizer.lemmatize(word) for word in words]
-        stop_words = set(stopwords.words('english'))
+        # Remove unwanted words and duplicates
         filtered_words = []
         seen = set()
         for word in words:
-            if word not in stop_words and word not in seen:
+            if word not in all_unwanted_words and word not in seen:
                 filtered_words.append(word)
                 seen.add(word)
+        # Limit to max words
         filtered_words = filtered_words[:max_words]
         return '_'.join(filtered_words)
 
-    raw_filename = clean_ai_output(filename, max_words=3)
-    raw_foldername = clean_ai_output(foldername, max_words=2)
+    # Process filename
+    filename = clean_ai_output(filename, max_words=3)
+    if not filename or filename.lower() in ('untitled', ''):
+        # Use keywords from the description
+        filename = clean_ai_output(description, max_words=3)
+    if not filename:
+        filename = 'image_' + os.path.splitext(os.path.basename(image_path))[0]
 
-    return raw_foldername, raw_filename, description
+    sanitized_filename = sanitize_filename(filename, max_words=3)
+
+    # Process foldername
+    foldername = clean_ai_output(foldername, max_words=2)
+    if not foldername or foldername.lower() in ('untitled', ''):
+        # Attempt to extract keywords from the description
+        foldername = clean_ai_output(description, max_words=2)
+        if not foldername:
+            foldername = 'images'
+
+    sanitized_foldername = sanitize_filename(foldername, max_words=2)
+
+    return sanitized_foldername, sanitized_filename, description

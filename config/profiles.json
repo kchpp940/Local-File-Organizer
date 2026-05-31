@@ -1,0 +1,70 @@
+{
+  "my_test_profile": {
+    "name": "my_test_profile",
+    "mode": "type",
+    "output_path": "/tmp/my_organized",
+    "silent_mode": true,
+    "log_file": "operation_log.txt",
+    "file_type_rules": {
+      "image_extensions": [
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".bmp",
+        ".tiff",
+        ".webp"
+      ],
+      "text_extensions": [
+        ".txt",
+        ".md",
+        ".docx",
+        ".doc",
+        ".pdf",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".csv",
+        ".epub",
+        ".mobi",
+        ".azw",
+        ".azw3",
+        ".custom"
+      ],
+      "type_subfolders": {
+        "plain_text_files": [
+          ".txt",
+          ".md"
+        ],
+        "doc_files": [
+          ".doc",
+          ".docx"
+        ],
+        "pdf_files": [
+          ".pdf"
+        ],
+        "xls_files": [
+          ".xls",
+          ".xlsx"
+        ],
+        "ppt_files": [
+          ".ppt",
+          ".pptx"
+        ],
+        "csv_files": [
+          ".csv"
+        ],
+        "ebooks": [
+          ".epub",
+          ".mobi",
+          ".azw",
+          ".azw3"
+        ],
+        "custom": [
+          ".custom"
+        ]
+      }
+    }
+  }
+}
