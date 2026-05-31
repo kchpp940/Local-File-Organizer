@@ -5,14 +5,26 @@ from file_utils import (
     display_directory_tree,
     collect_file_paths,
     separate_files_by_type,
-    read_file_data
+    read_file_data,
+    find_duplicate_files
 )
 
 from data_processing_common import (
+    DuplicatePlan,
+    build_duplicate_plan,
+    log_duplicate_plan,
+    apply_duplicate_plan,
     compute_operations,
     execute_operations,
     process_files_by_date,
     process_files_by_type,
+)
+
+from rollback_manager import (
+    build_execution_result,
+    create_manifest,
+    rollback,
+    print_summary,
 )
 
 from text_data_processing import (
@@ -25,16 +37,6 @@ from image_data_processing import (
 
 from output_filter import filter_specific_output  # Import the context manager
 from nexa.gguf import NexaVLMInference, NexaTextInference  # Import model classes
-
-from profile_manager import (
-    get_file_type_rules,
-    get_extension_to_folder_map,
-    get_content_category_for_extension,
-    get_profile_names,
-    get_profile,
-    save_profile,
-    delete_profile,
-)
 
 def ensure_nltk_data():
     """Ensure that NLTK data is downloaded efficiently and quietly."""
@@ -124,97 +126,6 @@ def get_yes_no(prompt):
         else:
             print("Please enter 'yes' or 'no'. To exit, type '/exit'.")
 
-
-def get_profile_selection():
-    """Prompt the user to select or manage profiles."""
-    while True:
-        profile_names = get_profile_names()
-        print("\n" + "-" * 50)
-        print("Available Profiles:")
-        for i, name in enumerate(profile_names, 1):
-            print(f"{i}. {name}")
-        print(f"{len(profile_names) + 1}. Create new profile")
-        print(f"{len(profile_names) + 2}. Delete a profile")
-        print("-" * 50)
-
-        response = input(f"Select a profile (1-{len(profile_names) + 2}), or press Enter for 'default': ").strip()
-
-        if response == '/exit':
-            print("Exiting program.")
-            exit()
-        elif response == '':
-            return 'default'
-        elif response.isdigit():
-            idx = int(response) - 1
-            if 0 <= idx < len(profile_names):
-                return profile_names[idx]
-            elif idx == len(profile_names):
-                return create_new_profile()
-            elif idx == len(profile_names) + 1:
-                delete_existing_profile()
-                continue
-            else:
-                print("Invalid selection.")
-        else:
-            if response in profile_names:
-                return response
-            else:
-                print(f"Profile '{response}' not found.")
-
-
-def create_new_profile():
-    """Create a new profile."""
-    while True:
-        name = input("Enter new profile name (or '/cancel' to cancel): ").strip()
-        if name == '/cancel':
-            return 'default'
-        if name == '/exit':
-            print("Exiting program.")
-            exit()
-        if not name:
-            print("Profile name cannot be empty.")
-            continue
-
-        existing = get_profile_names()
-        if name in existing:
-            overwrite = get_yes_no(f"Profile '{name}' already exists. Overwrite? (yes/no): ")
-            if not overwrite:
-                continue
-
-        default_profile = get_profile('default')
-        new_profile = dict(default_profile)
-        new_profile['name'] = name
-        save_profile(name, new_profile)
-        print(f"Profile '{name}' created successfully.")
-        return name
-
-
-def delete_existing_profile():
-    """Delete an existing profile."""
-    profile_names = [p for p in get_profile_names() if p != 'default']
-    if not profile_names:
-        print("No profiles available to delete (default profile cannot be deleted).")
-        return
-
-    print("\nProfiles available for deletion:")
-    for i, name in enumerate(profile_names, 1):
-        print(f"{i}. {name}")
-
-    response = input("Enter number of profile to delete (or '/cancel' to cancel): ").strip()
-    if response == '/cancel':
-        return
-    if response.isdigit():
-        idx = int(response) - 1
-        if 0 <= idx < len(profile_names):
-            name = profile_names[idx]
-            confirm = get_yes_no(f"Are you sure you want to delete profile '{name}'? (yes/no): ")
-            if confirm:
-                delete_profile(name)
-                print(f"Profile '{name}' deleted.")
-        else:
-            print("Invalid selection.")
-
-
 def get_mode_selection():
     """Prompt the user to select a mode."""
     while True:
@@ -235,6 +146,58 @@ def get_mode_selection():
         else:
             print("Invalid selection. Please enter 1, 2, or 3. To exit, type '/exit'.")
 
+def get_duplicate_strategy_selection():
+    """Prompt the user to select a duplicate file handling strategy."""
+    while True:
+        print("\nPlease choose how to handle duplicate files:")
+        print("1. Keep all files")
+        print("2. Skip duplicates (keep only one copy)")
+        print("3. Move duplicates to 'duplicates' directory")
+        response = input("Enter 1, 2, or 3 (or type '/exit' to exit): ").strip()
+        if response == '/exit':
+            print("Exiting program.")
+            exit()
+        elif response == '1':
+            return 'keep_all'
+        elif response == '2':
+            return 'skip_duplicates'
+        elif response == '3':
+            return 'move_to_duplicates'
+        else:
+            print("Invalid selection. Please enter 1, 2, or 3. To exit, type '/exit'.")
+
+def display_duplicate_summary(duplicates, silent=False, log_file=None):
+    """Display a summary of duplicate files found."""
+    if not duplicates:
+        message = "No duplicate files found."
+        if silent:
+            if log_file:
+                with open(log_file, 'a') as f:
+                    f.write(message + '\n')
+        else:
+            print(message)
+        return
+    
+    total_duplicates = sum(len(paths) - 1 for paths in duplicates.values())
+    total_groups = len(duplicates)
+    
+    message = f"Found {total_duplicates} duplicate files in {total_groups} groups:"
+    if silent:
+        if log_file:
+            with open(log_file, 'a') as f:
+                f.write("-" * 50 + '\n')
+                f.write(message + '\n')
+                for file_hash, paths in duplicates.items():
+                    f.write(f"  Group (hash: {file_hash[:12]}...): {len(paths)} files\n")
+                f.write("-" * 50 + '\n')
+    else:
+        print("-" * 50)
+        print(message)
+        for file_hash, paths in duplicates.items():
+            print(f"  Group (hash: {file_hash[:12]}...): {len(paths)} files")
+            for path in paths:
+                print(f"    - {path}")
+        print("-" * 50)
 
 def main():
     # Ensure NLTK data is downloaded efficiently and quietly
@@ -312,12 +275,31 @@ def main():
 
             print("*" * 50)
 
-        # Load file_type_rules via profile_manager from active_profile
-        profile_name = get_profile_selection()
-        active_profile = get_profile(profile_name)
+        # Detect duplicate files
         if not silent_mode:
-            print(f"Using profile: {profile_name}")
-        file_type_rules = get_file_type_rules(profile_name)
+            print("Scanning for duplicate files...")
+        start_time = time.time()
+        duplicates = find_duplicate_files(file_paths)
+        end_time = time.time()
+
+        message = f"Time taken to scan duplicates: {end_time - start_time:.2f} seconds"
+        if silent_mode:
+            with open(log_file, 'a') as f:
+                f.write(message + '\n')
+        else:
+            print(message)
+        
+        display_duplicate_summary(duplicates, silent=silent_mode, log_file=log_file)
+        
+        # Get duplicate handling strategy
+        if duplicates:
+            duplicate_strategy = get_duplicate_strategy_selection()
+        else:
+            duplicate_strategy = 'keep_all'
+        
+        # Build DuplicatePlan BEFORE any processing
+        plan_map = build_duplicate_plan(file_paths, duplicates, duplicate_strategy)
+        log_duplicate_plan(plan_map, silent=silent_mode, log_file=log_file)
 
         # Loop for selecting sorting methods
         while True:
@@ -335,14 +317,30 @@ def main():
                     print("The file upload was successful. Processing may take a few minutes.")
                     print("*" * 50)
 
-                # Use file_type_rules from active_profile
-                ext_to_folder = get_extension_to_folder_map(file_type_rules)
-
                 # Prepare to collect link type statistics
                 link_type_counts = {'hardlink': 0, 'symlink': 0}
 
-                # Separate files by type using active_profile rules
-                image_files, text_files = separate_files_by_type(file_paths, file_type_rules)
+                # Separate files by type
+                all_image_files, all_text_files = separate_files_by_type(file_paths)
+                
+                # Filter out files that should be skipped per DuplicatePlan
+                image_files = []
+                for fp in all_image_files:
+                    plan = plan_map.get(fp)
+                    if plan and plan.skip_processing:
+                        if not silent_mode:
+                            print(f"Skipping model inference for duplicate file: {os.path.basename(fp)}")
+                        continue
+                    image_files.append(fp)
+                
+                text_files = []
+                for fp in all_text_files:
+                    plan = plan_map.get(fp)
+                    if plan and plan.skip_processing:
+                        if not silent_mode:
+                            print(f"Skipping model inference for duplicate file: {os.path.basename(fp)}")
+                        continue
+                    text_files.append(fp)
 
                 # Prepare text tuples for processing
                 text_tuples = []
@@ -363,47 +361,24 @@ def main():
                 data_images = process_image_files(image_files, image_inference, text_inference, silent=silent_mode, log_file=log_file)
                 data_texts = process_text_files(text_tuples, text_inference, silent=silent_mode, log_file=log_file)
 
-                # Prepare for copying and renaming
-                renamed_files = set()
-                processed_files = set()
-
-                # Combine AI-processed data
+                # Combine all data
                 all_data = data_images + data_texts
 
-                # Track which files have been processed by AI
-                ai_processed_files = set(d['file_path'] for d in all_data)
-
-                # Process remaining files using type configuration from active_profile
-                type_based_data = []
-                for fp in file_paths:
-                    if fp in ai_processed_files:
-                        continue
-                    if os.path.basename(fp).startswith('.'):
-                        continue
-
-                    ext = os.path.splitext(fp)[1].lower()
-                    if ext in ext_to_folder:
-                        content_category = get_content_category_for_extension(ext, file_type_rules)
-                        filename = os.path.splitext(os.path.basename(fp))[0]
-                        type_based_data.append({
-                            'file_path': fp,
-                            'foldername': content_category,
-                            'filename': filename,
-                            'description': f'Type-based classification: {content_category}'
-                        })
-                    else:
-                        type_based_data.append({
-                            'file_path': fp,
-                            'foldername': 'others',
-                            'filename': os.path.splitext(os.path.basename(fp))[0],
-                            'description': 'Unclassified file'
-                        })
-
-                all_data = all_data + type_based_data
-
                 # Compute the operations
+                renamed_files = set()
+                processed_files = set()
                 operations = compute_operations(
                     all_data,
+                    output_path,
+                    renamed_files,
+                    processed_files,
+                    plan_map=plan_map
+                )
+                
+                # Apply duplicate plan (unified handling for all modes)
+                operations = apply_duplicate_plan(
+                    operations,
+                    plan_map,
                     output_path,
                     renamed_files,
                     processed_files
@@ -411,10 +386,36 @@ def main():
 
             elif mode == 'date':
                 # Process files by date
-                operations = process_files_by_date(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file)
+                operations = process_files_by_date(
+                    file_paths, 
+                    output_path, 
+                    plan_map=plan_map,
+                    silent=silent_mode, 
+                    log_file=log_file
+                )
+                
+                # Apply duplicate plan (unified handling for all modes)
+                operations = apply_duplicate_plan(
+                    operations,
+                    plan_map,
+                    output_path
+                )
             elif mode == 'type':
-                # Process files by type using active_profile['file_type_rules']
-                operations = process_files_by_type(file_paths, output_path, file_type_rules, dry_run=False, silent=silent_mode, log_file=log_file)
+                # Process files by type
+                operations = process_files_by_type(
+                    file_paths, 
+                    output_path, 
+                    plan_map=plan_map,
+                    silent=silent_mode, 
+                    log_file=log_file
+                )
+                
+                # Apply duplicate plan (unified handling for all modes)
+                operations = apply_duplicate_plan(
+                    operations,
+                    plan_map,
+                    output_path
+                )
             else:
                 print("Invalid mode selected.")
                 return
@@ -445,9 +446,27 @@ def main():
                         f.write(message + '\n')
                 else:
                     print(message)
-                execute_operations(
+                op_results = execute_operations(
                     operations,
                     dry_run=False,
+                    silent=silent_mode,
+                    log_file=log_file
+                )
+
+                # Build execution result from operation results (pure aggregation, no plan_map needed)
+                execution_result = build_execution_result(op_results)
+
+                # Save manifest via rollback_manager
+                manifest_path = create_manifest(
+                    execution_result,
+                    output_path,
+                    silent=silent_mode,
+                    log_file=log_file
+                )
+
+                # Print execution summary via rollback_manager
+                print_summary(
+                    execution_result,
                     silent=silent_mode,
                     log_file=log_file
                 )
@@ -459,6 +478,7 @@ def main():
                 else:
                     print("-" * 50)
                     print(message)
+                    print(f"Manifest saved to: {manifest_path}")
                     print("-" * 50)
                 break  # Exit the sorting method loop after successful operation
             else:

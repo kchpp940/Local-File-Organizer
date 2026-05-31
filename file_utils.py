@@ -1,5 +1,6 @@
 import os
 import re
+import hashlib
 import shutil
 from PIL import Image
 import pytesseract
@@ -7,8 +8,6 @@ import fitz  # PyMuPDF
 import docx
 import pandas as pd  # Import pandas to read Excel and CSV files
 from pptx import Presentation  # Import Presentation for PPT files
-
-from profile_manager import get_image_extensions, get_readable_text_extensions
 
 def read_text_file(file_path):
     """Read text content from a text file."""
@@ -74,28 +73,21 @@ def read_ppt_file(file_path):
         print(f"Error reading PowerPoint file {file_path}: {e}")
         return None
 
-def read_file_data(file_path, rules=None, profile_name=None):
+def read_file_data(file_path):
     """Read content from a file based on its extension."""
     ext = os.path.splitext(file_path.lower())[1]
-
-    text_based_extensions = [
-        '.txt', '.md', '.py', '.js', '.ts', '.java', '.c', '.cpp', '.h',
-        '.html', '.css', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini',
-        '.cfg', '.conf', '.sh', '.bash', '.sql', '.csv'
-    ]
-
-    if ext in text_based_extensions:
+    if ext in ['.txt', '.md']:
         return read_text_file(file_path)
     elif ext in ['.docx', '.doc']:
         return read_docx_file(file_path)
     elif ext == '.pdf':
         return read_pdf_file(file_path)
-    elif ext in ['.xls', '.xlsx']:
+    elif ext in ['.xls', '.xlsx', '.csv']:
         return read_spreadsheet_file(file_path)
     elif ext in ['.ppt', '.pptx']:
         return read_ppt_file(file_path)
     else:
-        return None
+        return None  # Unsupported file type
 
 def display_directory_tree(path):
     """Display the directory tree in a format similar to the 'tree' command, including the full path."""
@@ -126,14 +118,52 @@ def collect_file_paths(base_path):
                     file_paths.append(os.path.join(root, file))
         return file_paths
 
-def separate_files_by_type(file_paths, file_type_rules=None):
-    """Separate files into images and text files using file_type_rules from active_profile."""
-    image_extensions = get_image_extensions(file_type_rules)
-    readable_extensions = get_readable_text_extensions(file_type_rules)
-
+def separate_files_by_type(file_paths):
+    """Separate files into images and text files based on their extensions."""
+    image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
+    text_extensions = ('.txt', '.docx', '.doc', '.pdf', '.md', '.xls', '.xlsx', '.ppt', '.pptx', '.csv')
     image_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in image_extensions]
-    text_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in readable_extensions]
+    text_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in text_extensions]
 
-    return image_files, text_files
+    return image_files, text_files  # Return only two values
+
+def compute_file_hash(file_path, chunk_size=8192):
+    """Compute MD5 hash of a file for duplicate detection.
+    Uses chunked reading for efficiency with large files."""
+    md5_hash = hashlib.md5()
+    try:
+        with open(file_path, 'rb') as f:
+            while chunk := f.read(chunk_size):
+                md5_hash.update(chunk)
+        return md5_hash.hexdigest()
+    except Exception as e:
+        print(f"Error computing hash for {file_path}: {e}")
+        return None
+
+def find_duplicate_files(file_paths):
+    """Find duplicate files by comparing file sizes first, then MD5 hashes.
+    Returns a dict with hash as key and list of duplicate file paths as value."""
+    size_map = {}
+    for file_path in file_paths:
+        try:
+            file_size = os.path.getsize(file_path)
+            if file_size not in size_map:
+                size_map[file_size] = []
+            size_map[file_size].append(file_path)
+        except Exception as e:
+            print(f"Error getting size for {file_path}: {e}")
+    
+    hash_map = {}
+    for size, paths in size_map.items():
+        if len(paths) > 1:
+            for file_path in paths:
+                file_hash = compute_file_hash(file_path)
+                if file_hash:
+                    if file_hash not in hash_map:
+                        hash_map[file_hash] = []
+                    hash_map[file_hash].append(file_path)
+    
+    duplicates = {k: v for k, v in hash_map.items() if len(v) > 1}
+    return duplicates
 
 # TODO:ebook: '.mobi', '.azw', '.azw3', '.epub',
