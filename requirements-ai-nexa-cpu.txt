@@ -1,9 +1,0 @@
-# Nexa SDK - CPU 版本
-# AI 模型依赖 - Content 模式必需
-# 安装命令：pip install -r requirements-ai-nexa-cpu.txt
-# 注意：此文件通过 --extra-index-url 从 Nexa 官方源安装
---prefer-binary
---index-url https://nexaai.github.io/nexa-sdk/whl/cpu
---extra-index-url https://pypi.org/simple
---no-cache-dir
-nexaai

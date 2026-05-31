@@ -1,7 +1,8 @@
 import os
 import re
 import datetime
-from dependency_checker import deps
+from typing import Callable, Optional
+from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
 
 def sanitize_filename(name, max_length=50, max_words=5):
     """Sanitize the filename by removing unwanted words and characters."""
@@ -32,7 +33,7 @@ def sanitize_filename(name, max_length=50, max_words=5):
     # Limit length
     return limited_name[:max_length] if limited_name else 'untitled'
 
-def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, log_file=None):
+def process_files_by_date(file_paths, output_path, dry_run=False):
     """Process files to organize them by date."""
     operations = []
     for file_path in file_paths:
@@ -58,7 +59,7 @@ def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, 
         operations.append(operation)
     return operations
 
-def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None):
+def process_files_by_type(file_paths, output_path, dry_run=False):
     """Process files to organize them by type, first separating into text-based and image-based files."""
     operations = []
 
@@ -161,64 +162,17 @@ def compute_operations(data_list, new_path, renamed_files, processed_files):
 
     return operations  # Return the list of operations for display or further processing
 
-class SimpleProgress:
-    """Simple progress bar fallback when rich is not available."""
-    def __init__(self, total, description="Processing"):
-        self.total = total
-        self.current = 0
-        self.description = description
-    
-    def advance(self, amount=1):
-        self.current += amount
-        percent = (self.current / self.total) * 100
-        print(f"\r{self.description}: {self.current}/{self.total} ({percent:.1f}%)", end='', flush=True)
-        if self.current >= self.total:
-            print()
-
-
-def execute_operations(operations, dry_run=False, silent=False, log_file=None):
+def execute_operations(operations, dry_run=False, log_fn: Optional[Callable[[str], None]] = None):
     """Execute the file operations."""
     total_operations = len(operations)
 
-    if deps.rich_available:
-        from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
-        with Progress(
-            TextColumn("[progress.description]{task.description}"),
-            BarColumn(),
-            TimeElapsedColumn(),
-            transient=True
-        ) as progress:
-            task = progress.add_task("Organizing Files...", total=total_operations)
-            for operation in operations:
-                source = operation['source']
-                destination = operation['destination']
-                link_type = operation['link_type']
-                dir_path = os.path.dirname(destination)
-
-                if dry_run:
-                    message = f"Dry run: would create {link_type} from '{source}' to '{destination}'"
-                else:
-                    os.makedirs(dir_path, exist_ok=True)
-
-                    try:
-                        if link_type == 'hardlink':
-                            os.link(source, destination)
-                        else:
-                            os.symlink(source, destination)
-                        message = f"Created {link_type} from '{source}' to '{destination}'"
-                    except Exception as e:
-                        message = f"Error creating {link_type} from '{source}' to '{destination}': {e}"
-
-                progress.advance(task)
-
-                if silent:
-                    if log_file:
-                        with open(log_file, 'a') as f:
-                            f.write(message + '\n')
-                else:
-                    print(message)
-    else:
-        progress = SimpleProgress(total_operations, "Organizing Files")
+    with Progress(
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        TimeElapsedColumn(),
+        transient=True
+    ) as progress:
+        task = progress.add_task("Organizing Files...", total=total_operations)
         for operation in operations:
             source = operation['source']
             destination = operation['destination']
@@ -239,9 +193,9 @@ def execute_operations(operations, dry_run=False, silent=False, log_file=None):
                 except Exception as e:
                     message = f"Error creating {link_type} from '{source}' to '{destination}': {e}"
 
-            progress.advance()
+            progress.advance(task)
 
-            if silent:
-                if log_file:
-                    with open(log_file, 'a') as f:
-                        f.write(message + '\n')
+            if log_fn is not None:
+                log_fn(message)
+            else:
+                print(message)

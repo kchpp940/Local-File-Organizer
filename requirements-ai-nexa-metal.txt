@@ -1,9 +1,0 @@
-# Nexa SDK - macOS Metal (GPU) 版本
-# AI 模型依赖 - Content 模式必需
-# 安装命令：CMAKE_ARGS="-DGGML_METAL=ON -DSD_METAL=ON" pip install -r requirements-ai-nexa-metal.txt
-# 注意：此文件通过 --extra-index-url 从 Nexa 官方源安装，支持 macOS Metal 加速
---prefer-binary
---index-url https://nexaai.github.io/nexa-sdk/whl/metal
---extra-index-url https://pypi.org/simple
---no-cache-dir
-nexaai

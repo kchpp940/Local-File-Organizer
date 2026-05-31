@@ -5,7 +5,8 @@ from nltk.tokenize import word_tokenize
 from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
-from data_processing_common import sanitize_filename  # Import sanitize_filename
+from data_processing_common import sanitize_filename
+from typing import Callable, Optional
 
 def get_text_from_generator(generator):
     """Extract text from the generator response."""
@@ -22,11 +23,10 @@ def get_text_from_generator(generator):
         pass
     return response_text
 
-def process_single_image(image_path, image_inference, text_inference, silent=False, log_file=None):
+def process_single_image(image_path, image_inference, text_inference, log_fn: Optional[Callable[[str], None]] = None):
     """Process a single image file to generate metadata."""
     start_time = time.time()
 
-    # Create a Progress instance for this file
     with Progress(
         TextColumn("[progress.description]{task.description}"),
         BarColumn(),
@@ -39,10 +39,8 @@ def process_single_image(image_path, image_inference, text_inference, silent=Fal
     time_taken = end_time - start_time
 
     message = f"File: {image_path}\nTime taken: {time_taken:.2f} seconds\nDescription: {description}\nFolder name: {foldername}\nGenerated filename: {filename}\n"
-    if silent:
-        if log_file:
-            with open(log_file, 'a') as f:
-                f.write(message + '\n')
+    if log_fn is not None:
+        log_fn(message)
     else:
         print(message)
     return {
@@ -52,11 +50,11 @@ def process_single_image(image_path, image_inference, text_inference, silent=Fal
         'description': description
     }
 
-def process_image_files(image_paths, image_inference, text_inference, silent=False, log_file=None):
+def process_image_files(image_paths, image_inference, text_inference, log_fn: Optional[Callable[[str], None]] = None):
     """Process image files sequentially."""
     data_list = []
     for image_path in image_paths:
-        data = process_single_image(image_path, image_inference, text_inference, silent=silent, log_file=log_file)
+        data = process_single_image(image_path, image_inference, text_inference, log_fn=log_fn)
         data_list.append(data)
     return data_list
 

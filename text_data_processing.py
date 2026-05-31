@@ -8,6 +8,7 @@ from nltk.probability import FreqDist
 from nltk.stem import WordNetLemmatizer
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
 from data_processing_common import sanitize_filename
+from typing import Callable, Optional
 
 def summarize_text_content(text, text_inference):
     """Summarize the given text content."""
@@ -22,12 +23,12 @@ Summary:"""
     summary = response['choices'][0]['text'].strip()
     return summary
 
-def process_single_text_file(args, text_inference, silent=False, log_file=None):
+
+def process_single_text_file(args, text_inference, log_fn: Optional[Callable[[str], None]] = None):
     """Process a single text file to generate metadata."""
     file_path, text = args
     start_time = time.time()
 
-    # Create a Progress instance for this file
     with Progress(
         TextColumn("[progress.description]{task.description}"),
         BarColumn(),
@@ -40,10 +41,8 @@ def process_single_text_file(args, text_inference, silent=False, log_file=None):
     time_taken = end_time - start_time
 
     message = f"File: {file_path}\nTime taken: {time_taken:.2f} seconds\nDescription: {description}\nFolder name: {foldername}\nGenerated filename: {filename}\n"
-    if silent:
-        if log_file:
-            with open(log_file, 'a') as f:
-                f.write(message + '\n')
+    if log_fn is not None:
+        log_fn(message)
     else:
         print(message)
     return {
@@ -53,11 +52,11 @@ def process_single_text_file(args, text_inference, silent=False, log_file=None):
         'description': description
     }
 
-def process_text_files(text_tuples, text_inference, silent=False, log_file=None):
+def process_text_files(text_tuples, text_inference, log_fn: Optional[Callable[[str], None]] = None):
     """Process text files sequentially."""
     results = []
     for args in text_tuples:
-        data = process_single_text_file(args, text_inference, silent=silent, log_file=log_file)
+        data = process_single_text_file(args, text_inference, log_fn=log_fn)
         results.append(data)
     return results
 

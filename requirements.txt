@@ -1,16 +1,10 @@
-# 完整依赖（不含 Nexa SDK）= full-without-nexa
-# 支持功能：按日期整理、按类型整理、文档读取、Rich 输出
-# 注意：此文件不含 Nexa SDK，无法使用 Content（AI）模式
-#
-# 如需 Content 模式，请使用以下任一完整安装文件：
-#   - requirements-full-cpu.txt（含 Nexa SDK CPU 版本）
-#   - requirements-full-metal.txt（含 Nexa SDK macOS Metal GPU 版本）
-#
-# 依赖层说明：
-#   -r requirements-doc.txt   → 文档读取（PDF/Word/Excel/PPT/OCR）
-#   -r requirements-ai.txt    → AI 文本处理（nltk）
-#   -r requirements-rich.txt  → Rich 终端输出
-
--r requirements-doc.txt
--r requirements-ai.txt
--r requirements-rich.txt
+cmake
+pytesseract
+PyMuPDF
+python-docx
+pandas
+openpyxl
+xlrd
+nltk
+rich
+python-pptx

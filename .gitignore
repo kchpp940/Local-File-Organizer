@@ -13,11 +13,20 @@ __pycache__/
 env/
 venv/
 
-# Ignore log files and temporary files
-*.log
+# Temporary files
 *.tmp
 *.swp
 
-# Ignore example output files
+# Organize run artifacts (all runtime traces)
+.organize/
+
+# Ignore example output directories
 organized_folder/
+organized_*/
+test_organized_*/
+
+# Legacy log files (should be in .organize now)
 operation_log.txt
+silent_log.txt
+test_silent_log.txt
+*.log
