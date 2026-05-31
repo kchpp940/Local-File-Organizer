@@ -3,36 +3,14 @@ import re
 import datetime  # Import datetime for date operations
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
 
-
-def simulate_directory_tree(operations, base_path):
-    tree = {}
-    for op in operations:
-        rel_path = os.path.relpath(op['destination'], base_path)
-        parts = rel_path.split(os.sep)
-        current_level = tree
-        for part in parts:
-            if part not in current_level:
-                current_level[part] = {}
-            current_level = current_level[part]
-    return tree
-
-
-def print_simulated_tree(tree, prefix=''):
-    pointers = ['├── '] * (len(tree) - 1) + ['└── '] if tree else []
-    for pointer, key in zip(pointers, tree):
-        print(prefix + pointer + key)
-        if tree[key]:
-            extension = '│   ' if pointer == '├── ' else '    '
-            print_simulated_tree(tree[key], prefix + extension)
-
-
-def sanitize_filename(name, max_length=50, max_words=5):
+def sanitize_filename(name, rules, max_length=50, max_words=5):
     """Sanitize the filename by removing unwanted words and characters."""
     # Remove file extension if present
     name = os.path.splitext(name)[0]
     # Remove unwanted words and data type words
+    ext_pattern = rules.get_extensions_for_sanitize()
     name = re.sub(
-        r'\b(jpg|jpeg|png|gif|bmp|txt|md|pdf|docx|xls|xlsx|csv|ppt|pptx|image|picture|photo|this|that|these|those|here|there|'
+        rf'\b({ext_pattern}|image|picture|photo|this|that|these|those|here|there|'
         r'please|note|additional|notes|folder|name|sure|heres|a|an|the|and|of|in|'
         r'to|for|on|with|your|answer|should|be|only|summary|summarize|text|category)\b',
         '',
@@ -81,26 +59,9 @@ def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, 
         operations.append(operation)
     return operations
 
-def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None, file_type_rules=None):
-    """Process files to organize them by type, first separating into text-based and image-based files."""
+def process_files_by_type(file_paths, output_path, rules, dry_run=False, silent=False, log_file=None):
+    """Process files to organize them by type, using the provided rules."""
     operations = []
-
-    if file_type_rules:
-        image_extensions = tuple(file_type_rules.get('image_extensions', []))
-        text_extensions = tuple(file_type_rules.get('text_extensions', []))
-        type_subfolders = file_type_rules.get('type_subfolders', {})
-    else:
-        image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
-        text_extensions = ('.txt', '.md', '.docx', '.doc', '.pdf', '.xls', '.xlsx', '.epub', '.mobi', '.azw', '.azw3')
-        type_subfolders = {
-            'plain_text_files': ['.txt', '.md'],
-            'doc_files': ['.doc', '.docx'],
-            'pdf_files': ['.pdf'],
-            'xls_files': ['.xls', '.xlsx'],
-            'ppt_files': ['.ppt', '.pptx'],
-            'csv_files': ['.csv'],
-            'ebooks': ['.epub', '.mobi', '.azw', '.azw3'],
-        }
 
     for file_path in file_paths:
         # Exclude hidden files (additional safety)
@@ -108,24 +69,19 @@ def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, 
             continue
 
         # Get the file extension
-        ext = os.path.splitext(file_path)[1].lower()
+        ext = rules.get_file_extension(file_path)
 
         # Check if it's an image file
-        if ext in image_extensions:
+        if ext in rules.image_extensions:
             # Image-based files
             top_folder = 'image_files'
             # You can add subcategories here if needed
             folder_name = top_folder
 
-        elif ext in text_extensions:
+        elif ext in rules.text_extensions:
             # Text-based files
             top_folder = 'text_files'
-            # Map extensions to subfolders using type_subfolders
-            sub_folder = 'others'
-            for folder, exts in type_subfolders.items():
-                if ext in exts:
-                    sub_folder = folder
-                    break
+            sub_folder = rules.get_text_subfolder(file_path)
             folder_name = os.path.join(top_folder, sub_folder)
 
         else:
@@ -190,7 +146,6 @@ def compute_operations(data_list, new_path, renamed_files, processed_files):
 
     return operations  # Return the list of operations for display or further processing
 
-
 def execute_operations(operations, dry_run=False, silent=False, log_file=None):
     """Execute the file operations."""
     total_operations = len(operations)
@@ -211,6 +166,7 @@ def execute_operations(operations, dry_run=False, silent=False, log_file=None):
             if dry_run:
                 message = f"Dry run: would create {link_type} from '{source}' to '{destination}'"
             else:
+                # Ensure the directory exists before performing the operation
                 os.makedirs(dir_path, exist_ok=True)
 
                 try:
@@ -224,6 +180,7 @@ def execute_operations(operations, dry_run=False, silent=False, log_file=None):
 
             progress.advance(task)
 
+            # Silent mode handling
             if silent:
                 if log_file:
                     with open(log_file, 'a') as f:

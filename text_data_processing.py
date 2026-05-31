@@ -22,7 +22,7 @@ Summary:"""
     summary = response['choices'][0]['text'].strip()
     return summary
 
-def process_single_text_file(args, text_inference, silent=False, log_file=None):
+def process_single_text_file(args, text_inference, rules, silent=False, log_file=None):
     """Process a single text file to generate metadata."""
     file_path, text = args
     start_time = time.time()
@@ -34,7 +34,7 @@ def process_single_text_file(args, text_inference, silent=False, log_file=None):
         TimeElapsedColumn()
     ) as progress:
         task_id = progress.add_task(f"Processing {os.path.basename(file_path)}", total=1.0)
-        foldername, filename, description = generate_text_metadata(text, file_path, progress, task_id, text_inference)
+        foldername, filename, description = generate_text_metadata(text, file_path, progress, task_id, text_inference, rules)
 
     end_time = time.time()
     time_taken = end_time - start_time
@@ -53,15 +53,15 @@ def process_single_text_file(args, text_inference, silent=False, log_file=None):
         'description': description
     }
 
-def process_text_files(text_tuples, text_inference, silent=False, log_file=None):
+def process_text_files(text_tuples, text_inference, rules, silent=False, log_file=None):
     """Process text files sequentially."""
     results = []
     for args in text_tuples:
-        data = process_single_text_file(args, text_inference, silent=silent, log_file=log_file)
+        data = process_single_text_file(args, text_inference, rules, silent=silent, log_file=log_file)
         results.append(data)
     return results
 
-def generate_text_metadata(input_text, file_path, progress, task_id, text_inference):
+def generate_text_metadata(input_text, file_path, progress, task_id, text_inference, rules):
     """Generate description, folder name, and filename for a text document."""
 
     # Total steps in processing a text file
@@ -166,7 +166,7 @@ Category:"""
     if not filename:
         filename = 'document_' + os.path.splitext(os.path.basename(file_path))[0]
 
-    sanitized_filename = sanitize_filename(filename, max_words=3)
+    sanitized_filename = sanitize_filename(filename, rules, max_words=3)
 
     # Process foldername
     foldername = clean_ai_output(foldername, max_words=2)
@@ -176,6 +176,6 @@ Category:"""
         if not foldername:
             foldername = 'documents'
 
-    sanitized_foldername = sanitize_filename(foldername, max_words=2)
+    sanitized_foldername = sanitize_filename(foldername, rules, max_words=2)
 
     return sanitized_foldername, sanitized_filename, description

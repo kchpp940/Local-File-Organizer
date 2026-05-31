@@ -22,7 +22,7 @@ def get_text_from_generator(generator):
         pass
     return response_text
 
-def process_single_image(image_path, image_inference, text_inference, silent=False, log_file=None):
+def process_single_image(image_path, image_inference, text_inference, rules, silent=False, log_file=None):
     """Process a single image file to generate metadata."""
     start_time = time.time()
 
@@ -33,7 +33,7 @@ def process_single_image(image_path, image_inference, text_inference, silent=Fal
         TimeElapsedColumn()
     ) as progress:
         task_id = progress.add_task(f"Processing {os.path.basename(image_path)}", total=1.0)
-        foldername, filename, description = generate_image_metadata(image_path, progress, task_id, image_inference, text_inference)
+        foldername, filename, description = generate_image_metadata(image_path, progress, task_id, image_inference, text_inference, rules)
     
     end_time = time.time()
     time_taken = end_time - start_time
@@ -52,15 +52,15 @@ def process_single_image(image_path, image_inference, text_inference, silent=Fal
         'description': description
     }
 
-def process_image_files(image_paths, image_inference, text_inference, silent=False, log_file=None):
+def process_image_files(image_paths, image_inference, text_inference, rules, silent=False, log_file=None):
     """Process image files sequentially."""
     data_list = []
     for image_path in image_paths:
-        data = process_single_image(image_path, image_inference, text_inference, silent=silent, log_file=log_file)
+        data = process_single_image(image_path, image_inference, text_inference, rules, silent=silent, log_file=log_file)
         data_list.append(data)
     return data_list
 
-def generate_image_metadata(image_path, progress, task_id, image_inference, text_inference):
+def generate_image_metadata(image_path, progress, task_id, image_inference, text_inference, rules):
     """Generate description, folder name, and filename for an image file."""
 
     # Total steps in processing an image
@@ -167,7 +167,7 @@ Category:"""
     if not filename:
         filename = 'image_' + os.path.splitext(os.path.basename(image_path))[0]
 
-    sanitized_filename = sanitize_filename(filename, max_words=3)
+    sanitized_filename = sanitize_filename(filename, rules, max_words=3)
 
     # Process foldername
     foldername = clean_ai_output(foldername, max_words=2)
@@ -177,6 +177,6 @@ Category:"""
         if not foldername:
             foldername = 'images'
 
-    sanitized_foldername = sanitize_filename(foldername, max_words=2)
+    sanitized_foldername = sanitize_filename(foldername, rules, max_words=2)
 
     return sanitized_foldername, sanitized_filename, description
