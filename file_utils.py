@@ -1,44 +1,48 @@
 import os
 import re
 import shutil
-from typing import Union
-from PIL import Image
-import pytesseract
-import fitz  # PyMuPDF
-import docx
-import pandas as pd  # Import pandas to read Excel and CSV files
-from pptx import Presentation  # Import Presentation for PPT files
-from config import Config, ResolvedConfig
+from dependency_checker import deps
 
-ConfigType = Union[Config, ResolvedConfig]
-
-def read_text_file(file_path):
+def read_text_file(file_path, silent=True):
     """Read text content from a text file."""
-    max_chars = 3000  # Limit processing time
+    max_chars = 3000
     try:
         with open(file_path, 'r', encoding='utf-8', errors='ignore') as file:
             text = file.read(max_chars)
         return text
     except Exception as e:
-        print(f"Error reading text file {file_path}: {e}")
+        if not silent:
+            print(f"Error reading text file {file_path}: {e}")
         return None
 
-def read_docx_file(file_path):
+
+def read_docx_file(file_path, silent=True):
     """Read text content from a .docx or .doc file."""
+    if not deps.python_docx_available:
+        if not silent:
+            print(f"python-docx is not installed. Cannot read {file_path}")
+        return None
     try:
+        import docx
         doc = docx.Document(file_path)
         full_text = [para.text for para in doc.paragraphs]
         return '\n'.join(full_text)
     except Exception as e:
-        print(f"Error reading DOCX file {file_path}: {e}")
+        if not silent:
+            print(f"Error reading DOCX file {file_path}: {e}")
         return None
 
-def read_pdf_file(file_path):
+
+def read_pdf_file(file_path, silent=True):
     """Read text content from a PDF file."""
+    if not deps.pymupdf_available:
+        if not silent:
+            print(f"PyMuPDF is not installed. Cannot read {file_path}")
+        return None
     try:
+        import fitz
         doc = fitz.open(file_path)
-        # Read only the first few pages to speed up processing
-        num_pages_to_read = 3  # Adjust as needed
+        num_pages_to_read = 3
         full_text = []
         for page_num in range(min(num_pages_to_read, len(doc))):
             page = doc.load_page(page_num)
@@ -46,12 +50,19 @@ def read_pdf_file(file_path):
         pdf_content = '\n'.join(full_text)
         return pdf_content
     except Exception as e:
-        print(f"Error reading PDF file {file_path}: {e}")
+        if not silent:
+            print(f"Error reading PDF file {file_path}: {e}")
         return None
 
-def read_spreadsheet_file(file_path):
+
+def read_spreadsheet_file(file_path, silent=True):
     """Read text content from an Excel or CSV file."""
+    if not deps.pandas_available:
+        if not silent:
+            print(f"pandas is not installed. Cannot read {file_path}")
+        return None
     try:
+        import pandas as pd
         if file_path.lower().endswith('.csv'):
             df = pd.read_csv(file_path)
         else:
@@ -59,12 +70,19 @@ def read_spreadsheet_file(file_path):
         text = df.to_string()
         return text
     except Exception as e:
-        print(f"Error reading spreadsheet file {file_path}: {e}")
+        if not silent:
+            print(f"Error reading spreadsheet file {file_path}: {e}")
         return None
 
-def read_ppt_file(file_path):
+
+def read_ppt_file(file_path, silent=True):
     """Read text content from a PowerPoint file."""
+    if not deps.python_pptx_available:
+        if not silent:
+            print(f"python-pptx is not installed. Cannot read {file_path}")
+        return None
     try:
+        from pptx import Presentation
         prs = Presentation(file_path)
         full_text = []
         for slide in prs.slides:
@@ -73,24 +91,26 @@ def read_ppt_file(file_path):
                     full_text.append(shape.text)
         return '\n'.join(full_text)
     except Exception as e:
-        print(f"Error reading PowerPoint file {file_path}: {e}")
+        if not silent:
+            print(f"Error reading PowerPoint file {file_path}: {e}")
         return None
 
-def read_file_data(file_path):
+
+def read_file_data(file_path, silent=True):
     """Read content from a file based on its extension."""
     ext = os.path.splitext(file_path.lower())[1]
     if ext in ['.txt', '.md']:
-        return read_text_file(file_path)
+        return read_text_file(file_path, silent=silent)
     elif ext in ['.docx', '.doc']:
-        return read_docx_file(file_path)
+        return read_docx_file(file_path, silent=silent)
     elif ext == '.pdf':
-        return read_pdf_file(file_path)
+        return read_pdf_file(file_path, silent=silent)
     elif ext in ['.xls', '.xlsx', '.csv']:
-        return read_spreadsheet_file(file_path)
+        return read_spreadsheet_file(file_path, silent=silent)
     elif ext in ['.ppt', '.pptx']:
-        return read_ppt_file(file_path)
+        return read_ppt_file(file_path, silent=silent)
     else:
-        return None  # Unsupported file type
+        return None
 
 def display_directory_tree(path):
     """Display the directory tree in a format similar to the 'tree' command, including the full path."""
@@ -121,12 +141,10 @@ def collect_file_paths(base_path):
                     file_paths.append(os.path.join(root, file))
         return file_paths
 
-def separate_files_by_type(file_paths, config: ConfigType = None):
+def separate_files_by_type(file_paths):
     """Separate files into images and text files based on their extensions."""
-    if config is None:
-        config = Config()
-    image_extensions = tuple(config.image_extensions)
-    text_extensions = tuple(config.text_extensions)
+    image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
+    text_extensions = ('.txt', '.docx', '.doc', '.pdf', '.md', '.xls', '.xlsx', '.ppt', '.pptx', '.csv')
     image_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in image_extensions]
     text_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in text_extensions]
 

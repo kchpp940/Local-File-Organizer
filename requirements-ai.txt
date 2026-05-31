@@ -1,0 +1,5 @@
+# AI 模型依赖 - Content 模式必需
+# 注意：使用 Content 模式必须先安装 Nexa SDK，二选一：
+#   - CPU 版本: pip install -r requirements-ai-nexa-cpu.txt
+#   - macOS Metal (GPU): CMAKE_ARGS="-DGGML_METAL=ON -DSD_METAL=ON" pip install -r requirements-ai-nexa-metal.txt
+nltk

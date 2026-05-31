@@ -115,7 +115,7 @@ The best part? All AI processing happens 100% on your local device using the [Ne
 
 Before installing the Local File Organizer, make sure you have Python installed on your system. We recommend using Python 3.12 or later.
 
-You can download Python from [the official website]((https://www.python.org/downloads/)).
+You can download Python from [the official website](https://www.python.org/downloads/).
 
 Follow the installation instructions for your operating system.
 
@@ -143,44 +143,61 @@ Activate the environment:
 conda activate local_file_organizer
 ```
 
-### 4. Install Nexa SDK ️
+### 4. Install Dependencies
 
-#### CPU Installation
-To install the CPU version of Nexa SDK, run:
+This project supports layered dependency installation. Choose the option that fits your needs:
+
+#### Option A: Lightweight Mode (By Date / By Type only)
+
+No additional dependencies needed. Basic file organization by date and type works with Python standard library alone.
+
+#### Option B: Full Installation with Nexa SDK (includes Content / AI mode)
+
+Install all dependencies including Nexa SDK in one command:
+
+**CPU version:**
 ```bash
-pip install nexaai --prefer-binary --index-url https://nexaai.github.io/nexa-sdk/whl/cpu --extra-index-url https://pypi.org/simple --no-cache-dir
+pip install -r requirements-full-cpu.txt
 ```
 
-#### GPU Installation (Metal - macOS)
-For the GPU version supporting Metal (macOS), run:
+**macOS Metal (GPU) version:**
 ```bash
-CMAKE_ARGS="-DGGML_METAL=ON -DSD_METAL=ON" pip install nexaai --prefer-binary --index-url https://nexaai.github.io/nexa-sdk/whl/metal --extra-index-url https://pypi.org/simple --no-cache-dir
+CMAKE_ARGS="-DGGML_METAL=ON -DSD_METAL=ON" pip install -r requirements-full-metal.txt
 ```
+
 For detailed installation instructions of Nexa SDK for **CUDA** and **AMD GPU** support, please refer to the [Installation section](https://github.com/NexaAI/nexa-sdk?tab=readme-ov-file#installation) in the main README.
 
-
-### 5. Install Dependencies 
-
-1. Ensure you are in the project directory:
-   ```zsh
-   cd path/to/Local-File-Organizer
-   ```
-   Replace `path/to/Local-File-Organizer` with the actual path where you cloned or extracted the project.
-
-2. Install the required dependencies:
-   ```zsh
-   pip install -r requirements.txt
-   ```
-
-**Note:** If you encounter issues with any packages, install them individually:
+#### Option C: Full Without Nexa (Content mode unavailable)
 
 ```zsh
-pip install nexa Pillow pytesseract PyMuPDF python-docx
+pip install -r requirements.txt
 ```
 
-With the environment activated and dependencies installed, run the script using:
+> **Note:** `requirements.txt` = full-without-nexa. It includes doc/ai/rich layers but NOT Nexa SDK, so Content (AI) mode is unavailable.
 
-### 6. Running the Script🎉
+You can install Nexa SDK later using one of the dedicated files:
+```bash
+# CPU
+pip install -r requirements-ai-nexa-cpu.txt
+# macOS Metal (GPU)
+CMAKE_ARGS="-DGGML_METAL=ON -DSD_METAL=ON" pip install -r requirements-ai-nexa-metal.txt
+```
+
+#### Dependency Layers Reference
+
+| File | Coverage | Content Mode |
+|------|----------|-------------|
+| `requirements-base.txt` | By Date / By Type (standard library only) | ❌ |
+| `requirements-doc.txt` | PDF, Word, Excel, PowerPoint, OCR reading | ❌ |
+| `requirements-ai.txt` | nltk (text processing) | ❌ (needs Nexa) |
+| `requirements-ai-nexa-cpu.txt` | Nexa SDK (CPU) — standalone install | ✅ (with doc+ai) |
+| `requirements-ai-nexa-metal.txt` | Nexa SDK (macOS Metal GPU) — standalone install | ✅ (with doc+ai) |
+| `requirements-rich.txt` | Rich terminal output (progress bar) | Optional |
+| `requirements.txt` | **Full without Nexa** = doc + ai + rich | ❌ |
+| `requirements-full-cpu.txt` | **Full with Nexa (CPU)** = doc + ai + rich + nexa | ✅ |
+| `requirements-full-metal.txt` | **Full with Nexa (Metal GPU)** = doc + ai + rich + nexa | ✅ |
+
+### 5. Running the Script 🎉
 ```zsh
 python main.py
 ```
