@@ -1,0 +1,29 @@
+Input path: ./sample_data
+Output path: ./test_organized_silent
+Mode: type
+Dry run: True
+Silent mode: True
+Found 11 files in 0.00 seconds
+Proposed operations: 11 files
+Dry run mode: No files were actually moved.
+
+Proposed directory structure:
+/Users/pkcha/Local-File-Organizer/test_organized_silent
+├── text_files
+│   ├── doc_files
+│   │   └── 12222_777.docx
+│   ├── pdf_files
+│   │   └── paper_1col.pdf
+│   ├── xls_files
+│   │   └── 1.xlsx
+│   └── plain_text_files
+│       ├── ccc.md
+│       └── BS.txt
+├── image_files
+│   ├── c8fed35720671596882b0c6a2ad9586d.gif
+│   ├── logo.png
+│   ├── IMG_0967.PNG
+│   └── animal.jpg
+└── others
+    ├── go_bruin.pptx
+    └── 1111_63.csv
