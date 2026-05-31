@@ -1,5 +1,4 @@
 {
-  "active_profile": "my_test_profile",
   "my_test_profile": {
     "name": "my_test_profile",
     "mode": "type",
@@ -32,22 +31,6 @@
         ".azw",
         ".azw3",
         ".custom"
-      ],
-      "reader_mapping": {
-        ".txt": "text",
-        ".md": "text",
-        ".docx": "docx",
-        ".doc": "docx",
-        ".pdf": "pdf",
-        ".xls": "spreadsheet",
-        ".xlsx": "spreadsheet",
-        ".csv": "spreadsheet",
-        ".ppt": "ppt",
-        ".pptx": "ppt"
-      },
-      "readme_extensions": [
-        ".txt",
-        ".md"
       ],
       "type_subfolders": {
         "plain_text_files": [

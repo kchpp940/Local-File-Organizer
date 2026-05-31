@@ -1,13 +1,6 @@
 import os
 import time
 
-from file_type_rules import (
-    load_active_profile,
-    list_profiles,
-    get_active_profile_name,
-    set_active_profile
-)
-
 from file_utils import (
     display_directory_tree,
     collect_file_paths,
@@ -20,6 +13,11 @@ from data_processing_common import (
     execute_operations,
     process_files_by_date,
     process_files_by_type,
+    resolve_paths,
+)
+
+from content_naming import (
+    generate_name_candidates,
 )
 
 from text_data_processing import (
@@ -141,45 +139,9 @@ def get_mode_selection():
         else:
             print("Invalid selection. Please enter 1, 2, or 3. To exit, type '/exit'.")
 
-def get_profile_selection():
-    """Prompt the user to select a profile."""
-    available = list_profiles()
-    active = get_active_profile_name()
-    print(f"\n{'=' * 50}")
-    print("Available profiles:")
-    for i, name in enumerate(available, 1):
-        marker = " (active)" if name == active else ""
-        print(f"  {i}. {name}{marker}")
-    print(f"  {len(available) + 1}. Keep current active profile ({active})")
-    print(f"{'=' * 50}")
-
-    while True:
-        response = input(f"Select a profile (1-{len(available) + 1}, or type '/exit' to exit): ").strip()
-        if response == '/exit':
-            print("Exiting program.")
-            exit()
-        try:
-            choice = int(response)
-            if 1 <= choice <= len(available):
-                selected = available[choice - 1]
-                if selected != active:
-                    set_active_profile(selected)
-                    print(f"Switched to profile: {selected}")
-                return load_active_profile()
-            elif choice == len(available) + 1:
-                return load_active_profile()
-            else:
-                print(f"Please enter a number between 1 and {len(available) + 1}.")
-        except ValueError:
-            print("Please enter a valid number.")
-
-
 def main():
     # Ensure NLTK data is downloaded efficiently and quietly
     ensure_nltk_data()
-
-    # Load file type rules from active profile (allow user to switch)
-    rules = get_profile_selection()
 
     # Start with dry run set to True
     dry_run = True
@@ -258,8 +220,6 @@ def main():
             mode = get_mode_selection()
 
             if mode == 'content':
-                # Proceed with content mode
-                # Initialize models once
                 if not silent_mode:
                     print("Checking if the model is already downloaded. If not, downloading it now.")
                 initialize_models()
@@ -269,17 +229,13 @@ def main():
                     print("The file upload was successful. Processing may take a few minutes.")
                     print("*" * 50)
 
-                # Prepare to collect link type statistics
                 link_type_counts = {'hardlink': 0, 'symlink': 0}
 
-                # Separate files by type
-                image_files, text_files = separate_files_by_type(file_paths, rules)
+                image_files, text_files = separate_files_by_type(file_paths)
 
-                # Prepare text tuples for processing
                 text_tuples = []
                 for fp in text_files:
-                    # Use read_file_data to read the file content
-                    text_content = read_file_data(fp, rules)
+                    text_content = read_file_data(fp)
                     if text_content is None:
                         message = f"Unsupported or unreadable text file format: {fp}"
                         if silent_mode:
@@ -287,34 +243,29 @@ def main():
                                 f.write(message + '\n')
                         else:
                             print(message)
-                        continue  # Skip unsupported or unreadable files
+                        continue
                     text_tuples.append((fp, text_content))
 
-                # Process files sequentially
-                data_images = process_image_files(image_files, image_inference, text_inference, rules, silent=silent_mode, log_file=log_file)
-                data_texts = process_text_files(text_tuples, text_inference, rules, silent=silent_mode, log_file=log_file)
+                # Stage 1: Extract semantic metadata (text/image modules → List[SemanticMetadata])
+                semantic_images = process_image_files(image_files, image_inference, text_inference, silent=silent_mode, log_file=log_file)
+                semantic_texts = process_text_files(text_tuples, text_inference, silent=silent_mode, log_file=log_file)
+                all_semantic = semantic_images + semantic_texts
 
-                # Prepare for copying and renaming
-                renamed_files = set()
-                processed_files = set()
+                # Stage 2: Generate name/category candidates (naming service → Dict[str, NamingCandidates])
+                naming_map = generate_name_candidates(all_semantic, text_inference)
 
-                # Combine all data
-                all_data = data_images + data_texts
+                # Stage 3: Resolve paths (common layer → Dict[str, ResolvedPath])
+                resolved_map = resolve_paths(all_semantic, naming_map, output_path)
 
-                # Compute the operations
-                operations = compute_operations(
-                    all_data,
-                    output_path,
-                    renamed_files,
-                    processed_files
-                )
+                # Stage 4: Compute operations (common layer → List[FileOperation])
+                operations = compute_operations(resolved_map)
 
             elif mode == 'date':
                 # Process files by date
                 operations = process_files_by_date(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file)
             elif mode == 'type':
                 # Process files by type
-                operations = process_files_by_type(file_paths, output_path, rules, dry_run=False, silent=silent_mode, log_file=log_file)
+                operations = process_files_by_type(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file)
             else:
                 print("Invalid mode selected.")
                 return
