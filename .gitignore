@@ -21,3 +21,6 @@ venv/
 # Ignore example output files
 organized_folder/
 operation_log.txt
+
+# Ignore rollback manifests
+.file_organizer_manifests/

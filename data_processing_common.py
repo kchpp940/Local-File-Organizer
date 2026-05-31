@@ -3,8 +3,6 @@ import re
 import datetime  # Import datetime for date operations
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
 
-from profile_manager import merge_file_type_rules, get_extension_map
-
 def sanitize_filename(name, max_length=50, max_words=5):
     """Sanitize the filename by removing unwanted words and characters."""
     # Remove file extension if present
@@ -60,36 +58,65 @@ def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, 
         operations.append(operation)
     return operations
 
-def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None, file_type_rules=None):
-    """Process files to organize them by type, using unified profile rules."""
-    rules = merge_file_type_rules(file_type_rules)
-    ext_to_subfolder = get_extension_map(rules)
-    image_extensions = tuple(rules['image_extensions'])
-    text_extensions = tuple(rules['text_extensions'])
-
+def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None):
+    """Process files to organize them by type, first separating into text-based and image-based files."""
     operations = []
 
+    # Define extensions
+    image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
+    text_extensions = ('.txt', '.md', '.docx', '.doc', '.pdf', '.xls', '.xlsx', '.epub', '.mobi', '.azw', '.azw3')
+
     for file_path in file_paths:
+        # Exclude hidden files (additional safety)
         if os.path.basename(file_path).startswith('.'):
             continue
 
+        # Get the file extension
         ext = os.path.splitext(file_path)[1].lower()
 
+        # Check if it's an image file
         if ext in image_extensions:
-            folder_name = 'image_files'
+            # Image-based files
+            top_folder = 'image_files'
+            # You can add subcategories here if needed
+            folder_name = top_folder
+
         elif ext in text_extensions:
-            sub_folder = ext_to_subfolder.get(ext, 'others')
-            folder_name = os.path.join('text_files', sub_folder)
+            # Text-based files
+            top_folder = 'text_files'
+            # Map extensions to subfolders
+            if ext in ('.txt', '.md'):
+                sub_folder = 'plain_text_files'
+            elif ext in ('.doc', '.docx'):
+                sub_folder = 'doc_files'
+            elif ext == '.pdf':
+                sub_folder = 'pdf_files'
+            elif ext in ('.xls', '.xlsx'):
+                sub_folder = 'xls_files'
+            elif ext in ('.epub', '.mobi', '.azw', '.azw3'):
+                sub_folder = 'ebooks'
+            else:
+                sub_folder = 'others'
+            folder_name = os.path.join(top_folder, sub_folder)
+
         else:
+            # Other types
             folder_name = 'others'
 
+        # Create directory path
         dir_path = os.path.join(output_path, folder_name)
-        new_file_path = os.path.join(dir_path, os.path.basename(file_path))
-        operations.append({
+        # Prepare new file path
+        new_file_name = os.path.basename(file_path)
+        new_file_path = os.path.join(dir_path, new_file_name)
+        # Decide whether to use hardlink or symlink
+        link_type = 'hardlink'  # Assume hardlink for now
+        # Record the operation
+        operation = {
             'source': file_path,
             'destination': new_file_path,
-            'link_type': 'hardlink',
-        })
+            'link_type': link_type,
+        }
+        operations.append(operation)
 
     return operations
 
@@ -135,8 +162,11 @@ def compute_operations(data_list, new_path, renamed_files, processed_files):
     return operations  # Return the list of operations for display or further processing
 
 def execute_operations(operations, dry_run=False, silent=False, log_file=None):
-    """Execute the file operations."""
+    """Execute the file operations and return per-operation execution results."""
     total_operations = len(operations)
+    link_type_counts = {'hardlink': 0, 'symlink': 0}
+    results = []
+    dirs_created_by_run = set()
 
     with Progress(
         TextColumn("[progress.description]{task.description}"),
@@ -151,27 +181,55 @@ def execute_operations(operations, dry_run=False, silent=False, log_file=None):
             link_type = operation['link_type']
             dir_path = os.path.dirname(destination)
 
+            result_entry = {
+                'source': source,
+                'destination': destination,
+                'link_type': link_type,
+                'status': 'skipped',
+                'error': None,
+                'folder_name': operation.get('folder_name'),
+                'new_file_name': operation.get('new_file_name'),
+            }
+
             if dry_run:
                 message = f"Dry run: would create {link_type} from '{source}' to '{destination}'"
+                result_entry['status'] = 'skipped'
             else:
-                # Ensure the directory exists before performing the operation
+                dirs_missing = []
+                if not os.path.isdir(dir_path):
+                    current = dir_path
+                    while current and not os.path.isdir(current):
+                        dirs_missing.append(current)
+                        parent = os.path.dirname(current)
+                        if not parent or parent == current:
+                            break
+                        current = parent
                 os.makedirs(dir_path, exist_ok=True)
+                for d in dirs_missing:
+                    dirs_created_by_run.add(d)
 
                 try:
                     if link_type == 'hardlink':
                         os.link(source, destination)
+                        link_type_counts['hardlink'] += 1
                     else:
                         os.symlink(source, destination)
+                        link_type_counts['symlink'] += 1
+                    result_entry['status'] = 'success'
                     message = f"Created {link_type} from '{source}' to '{destination}'"
                 except Exception as e:
+                    result_entry['status'] = 'failed'
+                    result_entry['error'] = str(e)
                     message = f"Error creating {link_type} from '{source}' to '{destination}': {e}"
 
+            results.append(result_entry)
             progress.advance(task)
 
-            # Silent mode handling
             if silent:
                 if log_file:
                     with open(log_file, 'a') as f:
                         f.write(message + '\n')
             else:
                 print(message)
+
+    return link_type_counts, results, sorted(dirs_created_by_run)

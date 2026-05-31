@@ -8,8 +8,6 @@ import docx
 import pandas as pd  # Import pandas to read Excel and CSV files
 from pptx import Presentation  # Import Presentation for PPT files
 
-from profile_manager import merge_file_type_rules
-
 def read_text_file(file_path):
     """Read text content from a text file."""
     max_chars = 3000  # Limit processing time
@@ -119,15 +117,13 @@ def collect_file_paths(base_path):
                     file_paths.append(os.path.join(root, file))
         return file_paths
 
-def separate_files_by_type(file_paths, file_type_rules=None):
+def separate_files_by_type(file_paths):
     """Separate files into images and text files based on their extensions."""
-    rules = merge_file_type_rules(file_type_rules)
-    image_extensions = tuple(rules['image_extensions'])
-    text_extensions = tuple(rules['text_extensions'])
-
+    image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
+    text_extensions = ('.txt', '.docx', '.doc', '.pdf', '.md', '.xls', '.xlsx', '.ppt', '.pptx', '.csv')
     image_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in image_extensions]
     text_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in text_extensions]
 
-    return image_files, text_files
+    return image_files, text_files  # Return only two values
 
 # TODO:ebook: '.mobi', '.azw', '.azw3', '.epub',
