@@ -3,6 +3,29 @@ import re
 import datetime  # Import datetime for date operations
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
 
+
+def simulate_directory_tree(operations, base_path):
+    tree = {}
+    for op in operations:
+        rel_path = os.path.relpath(op['destination'], base_path)
+        parts = rel_path.split(os.sep)
+        current_level = tree
+        for part in parts:
+            if part not in current_level:
+                current_level[part] = {}
+            current_level = current_level[part]
+    return tree
+
+
+def print_simulated_tree(tree, prefix=''):
+    pointers = ['├── '] * (len(tree) - 1) + ['└── '] if tree else []
+    for pointer, key in zip(pointers, tree):
+        print(prefix + pointer + key)
+        if tree[key]:
+            extension = '│   ' if pointer == '├── ' else '    '
+            print_simulated_tree(tree[key], prefix + extension)
+
+
 def sanitize_filename(name, max_length=50, max_words=5):
     """Sanitize the filename by removing unwanted words and characters."""
     # Remove file extension if present
@@ -58,25 +81,14 @@ def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, 
         operations.append(operation)
     return operations
 
-def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None, profile=None):
-    """Process files to organize them by type, first separating into text-based and image-based files.
-
-    Args:
-        file_paths: List of file paths to organize.
-        output_path: Destination directory for organized files.
-        dry_run: If True, only compute operations without executing.
-        silent: If True, suppress terminal output.
-        log_file: Path to log file for silent mode.
-        profile: Optional profile dict with 'file_type_rules' containing
-                 'image_extensions', 'text_extensions', and 'type_subfolders'.
-    """
+def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None, file_type_rules=None):
+    """Process files to organize them by type, first separating into text-based and image-based files."""
     operations = []
 
-    if profile and 'file_type_rules' in profile:
-        rules = profile['file_type_rules']
-        image_extensions = tuple(rules.get('image_extensions', ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff']))
-        text_extensions = tuple(rules.get('text_extensions', ['.txt', '.md', '.docx', '.doc', '.pdf', '.xls', '.xlsx']))
-        type_subfolders = rules.get('type_subfolders', {})
+    if file_type_rules:
+        image_extensions = tuple(file_type_rules.get('image_extensions', []))
+        text_extensions = tuple(file_type_rules.get('text_extensions', []))
+        type_subfolders = file_type_rules.get('type_subfolders', {})
     else:
         image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
         text_extensions = ('.txt', '.md', '.docx', '.doc', '.pdf', '.xls', '.xlsx', '.epub', '.mobi', '.azw', '.azw3')
@@ -85,37 +97,49 @@ def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, 
             'doc_files': ['.doc', '.docx'],
             'pdf_files': ['.pdf'],
             'xls_files': ['.xls', '.xlsx'],
-            'csv_files': ['.csv'],
             'ppt_files': ['.ppt', '.pptx'],
+            'csv_files': ['.csv'],
             'ebooks': ['.epub', '.mobi', '.azw', '.azw3'],
         }
 
-    ext_to_subfolder = {}
-    for subfolder_name, exts in type_subfolders.items():
-        for ext in exts:
-            ext_to_subfolder[ext.lower()] = subfolder_name
-
     for file_path in file_paths:
+        # Exclude hidden files (additional safety)
         if os.path.basename(file_path).startswith('.'):
             continue
 
+        # Get the file extension
         ext = os.path.splitext(file_path)[1].lower()
 
+        # Check if it's an image file
         if ext in image_extensions:
-            folder_name = 'image_files'
+            # Image-based files
+            top_folder = 'image_files'
+            # You can add subcategories here if needed
+            folder_name = top_folder
 
         elif ext in text_extensions:
+            # Text-based files
             top_folder = 'text_files'
-            sub_folder = ext_to_subfolder.get(ext, 'others')
+            # Map extensions to subfolders using type_subfolders
+            sub_folder = 'others'
+            for folder, exts in type_subfolders.items():
+                if ext in exts:
+                    sub_folder = folder
+                    break
             folder_name = os.path.join(top_folder, sub_folder)
 
         else:
+            # Other types
             folder_name = 'others'
 
+        # Create directory path
         dir_path = os.path.join(output_path, folder_name)
+        # Prepare new file path
         new_file_name = os.path.basename(file_path)
         new_file_path = os.path.join(dir_path, new_file_name)
-        link_type = 'hardlink'
+        # Decide whether to use hardlink or symlink
+        link_type = 'hardlink'  # Assume hardlink for now
+        # Record the operation
         operation = {
             'source': file_path,
             'destination': new_file_path,
@@ -166,21 +190,10 @@ def compute_operations(data_list, new_path, renamed_files, processed_files):
 
     return operations  # Return the list of operations for display or further processing
 
-def execute_operations(operations, dry_run=False, silent=False, log_file=None, return_results=False):
-    """Execute the file operations.
 
-    Args:
-        operations: List of operation dicts.
-        dry_run: If True, only print what would be done.
-        silent: If True, suppress terminal output.
-        log_file: Path to log file for silent mode.
-        return_results: If True, return a list of result dicts with 'success' and 'error' keys.
-
-    Returns:
-        List of result dicts if return_results=True, None otherwise.
-    """
+def execute_operations(operations, dry_run=False, silent=False, log_file=None):
+    """Execute the file operations."""
     total_operations = len(operations)
-    results = []
 
     with Progress(
         TextColumn("[progress.description]{task.description}"),
@@ -194,7 +207,6 @@ def execute_operations(operations, dry_run=False, silent=False, log_file=None, r
             destination = operation['destination']
             link_type = operation['link_type']
             dir_path = os.path.dirname(destination)
-            result = {'success': True, 'error': None}
 
             if dry_run:
                 message = f"Dry run: would create {link_type} from '{source}' to '{destination}'"
@@ -209,9 +221,7 @@ def execute_operations(operations, dry_run=False, silent=False, log_file=None, r
                     message = f"Created {link_type} from '{source}' to '{destination}'"
                 except Exception as e:
                     message = f"Error creating {link_type} from '{source}' to '{destination}': {e}"
-                    result = {'success': False, 'error': e}
 
-            results.append(result)
             progress.advance(task)
 
             if silent:
@@ -220,5 +230,3 @@ def execute_operations(operations, dry_run=False, silent=False, log_file=None, r
                         f.write(message + '\n')
             else:
                 print(message)
-
-    return results if return_results else None

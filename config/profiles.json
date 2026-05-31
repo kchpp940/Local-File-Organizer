@@ -5,7 +5,6 @@
     "output_path": "/tmp/my_organized",
     "silent_mode": true,
     "log_file": "operation_log.txt",
-    "duplicate_strategy": "keep_all",
     "file_type_rules": {
       "image_extensions": [
         ".png",
