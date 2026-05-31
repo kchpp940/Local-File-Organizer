@@ -1,0 +1,75 @@
+{
+  "timestamp": "2026-05-31T15:31:25.574391",
+  "input_path": "/Users/pkcha/Local-File-Organizer/sample_data",
+  "output_path": "/Users/pkcha/Local-File-Organizer/test_organized_flow",
+  "mode": "type",
+  "profile": null,
+  "operations": [
+    {
+      "source": "./sample_data/12222_777.docx",
+      "destination": "./test_organized_flow/text_files/doc_files/12222_777.docx",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/c8fed35720671596882b0c6a2ad9586d.gif",
+      "destination": "./test_organized_flow/image_files/c8fed35720671596882b0c6a2ad9586d.gif",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/paper_1col.pdf",
+      "destination": "./test_organized_flow/text_files/pdf_files/paper_1col.pdf",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/1.xlsx",
+      "destination": "./test_organized_flow/text_files/xls_files/1.xlsx",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/go_bruin.pptx",
+      "destination": "./test_organized_flow/others/go_bruin.pptx",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/logo.png",
+      "destination": "./test_organized_flow/image_files/logo.png",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/IMG_0967.PNG",
+      "destination": "./test_organized_flow/image_files/IMG_0967.PNG",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/sub_dir1/animal.jpg",
+      "destination": "./test_organized_flow/image_files/animal.jpg",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/sub_dir1/1111_63.csv",
+      "destination": "./test_organized_flow/others/1111_63.csv",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/text_files/ccc.md",
+      "destination": "./test_organized_flow/text_files/plain_text_files/ccc.md",
+      "link_type": "hardlink",
+      "status": "success"
+    },
+    {
+      "source": "./sample_data/sub_dir2/BS.txt",
+      "destination": "./test_organized_flow/text_files/plain_text_files/BS.txt",
+      "link_type": "hardlink",
+      "status": "success"
+    }
+  ]
+}

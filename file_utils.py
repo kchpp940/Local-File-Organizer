@@ -1,6 +1,5 @@
 import os
 import re
-import hashlib
 import shutil
 from PIL import Image
 import pytesseract
@@ -126,44 +125,5 @@ def separate_files_by_type(file_paths):
     text_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in text_extensions]
 
     return image_files, text_files  # Return only two values
-
-def compute_file_hash(file_path, chunk_size=8192):
-    """Compute MD5 hash of a file for duplicate detection.
-    Uses chunked reading for efficiency with large files."""
-    md5_hash = hashlib.md5()
-    try:
-        with open(file_path, 'rb') as f:
-            while chunk := f.read(chunk_size):
-                md5_hash.update(chunk)
-        return md5_hash.hexdigest()
-    except Exception as e:
-        print(f"Error computing hash for {file_path}: {e}")
-        return None
-
-def find_duplicate_files(file_paths):
-    """Find duplicate files by comparing file sizes first, then MD5 hashes.
-    Returns a dict with hash as key and list of duplicate file paths as value."""
-    size_map = {}
-    for file_path in file_paths:
-        try:
-            file_size = os.path.getsize(file_path)
-            if file_size not in size_map:
-                size_map[file_size] = []
-            size_map[file_size].append(file_path)
-        except Exception as e:
-            print(f"Error getting size for {file_path}: {e}")
-    
-    hash_map = {}
-    for size, paths in size_map.items():
-        if len(paths) > 1:
-            for file_path in paths:
-                file_hash = compute_file_hash(file_path)
-                if file_hash:
-                    if file_hash not in hash_map:
-                        hash_map[file_hash] = []
-                    hash_map[file_hash].append(file_path)
-    
-    duplicates = {k: v for k, v in hash_map.items() if len(v) > 1}
-    return duplicates
 
 # TODO:ebook: '.mobi', '.azw', '.azw3', '.epub',
