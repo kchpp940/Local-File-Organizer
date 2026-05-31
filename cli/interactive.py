@@ -1,14 +1,9 @@
 import os
-import sys
-from typing import Optional
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from app.organizer import organize_files, OrganizeResult
+from config import Config, VALID_DUPLICATE_STRATEGIES
 
 
 def get_yes_no(prompt: str) -> bool:
-    """提示用户输入 yes/no"""
     while True:
         response = input(prompt).strip().lower()
         if response in ('yes', 'y'):
@@ -16,23 +11,74 @@ def get_yes_no(prompt: str) -> bool:
         elif response in ('no', 'n'):
             return False
         elif response == '/exit':
-            print("退出程序")
-            sys.exit(0)
+            print("Exiting program.")
+            exit()
         else:
-            print("请输入 'yes' 或 'no'。退出请输入 '/exit'。")
+            print("Please enter 'yes' or 'no'. To exit, type '/exit'.")
 
 
-def get_mode_selection() -> str:
-    """提示用户选择整理模式"""
+def get_silent_mode_prompt() -> bool:
+    print("-" * 50)
+    print("**NOTE: Silent mode logs all outputs to a text file instead of displaying them in the terminal.")
+    return get_yes_no("Would you like to enable silent mode? (yes/no): ")
+
+
+def get_duplicate_strategy_prompt() -> str:
     while True:
-        print("\n请选择文件整理模式:")
-        print("1. 按内容 (AI 智能分类)")
-        print("2. 按日期")
-        print("3. 按类型")
-        response = input("请输入 1, 2, 或 3 (退出请输入 '/exit'): ").strip()
+        print("\nPlease choose the strategy for handling duplicate files:")
+        print("1. Keep all duplicates (rename with numeric suffix) - keep_all")
+        print("2. Skip duplicates - skip_duplicates")
+        print("3. Move duplicates to '_duplicates' folder - move_to_duplicates")
+        response = input("Enter 1, 2, or 3 (or type '/exit' to exit): ").strip()
         if response == '/exit':
-            print("退出程序")
-            sys.exit(0)
+            print("Exiting program.")
+            exit()
+        elif response == '1':
+            return 'keep_all'
+        elif response == '2':
+            return 'skip_duplicates'
+        elif response == '3':
+            return 'move_to_duplicates'
+        else:
+            print("Invalid selection. Please enter 1, 2, or 3. To exit, type '/exit'.")
+
+
+def get_profile_prompt(config: Config) -> str:
+    profiles = config.list_profiles()
+    if len(profiles) <= 1:
+        return config.current_profile
+
+    print("\nAvailable profiles:")
+    for i, profile in enumerate(profiles, 1):
+        p = config.get_profile(profile)
+        mode = p.get('mode', 'type')
+        strategy = p.get('duplicate_strategy', 'keep_all')
+        print(f"  {i}. {profile} (mode={mode}, strategy={strategy})")
+
+    while True:
+        response = input(f"Select a profile (1-{len(profiles)}, or press Enter for default '{config.current_profile}'): ").strip()
+        if response == '/exit':
+            print("Exiting program.")
+            exit()
+        elif not response:
+            return config.current_profile
+        elif response.isdigit():
+            idx = int(response) - 1
+            if 0 <= idx < len(profiles):
+                return profiles[idx]
+        print(f"Invalid selection. Please enter 1-{len(profiles)} or press Enter.")
+
+
+def get_mode_prompt() -> str:
+    while True:
+        print("Please choose the mode to organize your files:")
+        print("1. By Content")
+        print("2. By Date")
+        print("3. By Type")
+        response = input("Enter 1, 2, or 3 (or type '/exit' to exit): ").strip()
+        if response == '/exit':
+            print("Exiting program.")
+            exit()
         elif response == '1':
             return 'content'
         elif response == '2':
@@ -40,78 +86,40 @@ def get_mode_selection() -> str:
         elif response == '3':
             return 'type'
         else:
-            print("无效选择。请输入 1, 2, 或 3。退出请输入 '/exit'。")
+            print("Invalid selection. Please enter 1, 2, or 3. To exit, type '/exit'.")
 
 
-def get_input_path() -> str:
-    """获取输入目录路径"""
+def get_input_path_prompt() -> str:
     while True:
-        input_path = input("\n请输入要整理的目录路径: ").strip()
-        if os.path.exists(input_path):
-            return input_path
-        print(f"路径不存在: {input_path}，请重新输入。")
+        path = input("Enter the path of the directory you want to organize: ").strip()
+        if os.path.exists(path):
+            return path
+        print(f"Input path '{path}' does not exist. Please enter a valid path.")
 
 
-def get_output_path(input_path: str) -> Optional[str]:
-    """获取输出目录路径，返回 None 表示使用默认值"""
-    default_output = os.path.join(os.path.dirname(input_path), 'organized_folder')
-    output_path = input(
-        f"请输入输出目录路径 (直接回车使用默认: {default_output}): "
-    ).strip()
-    if not output_path:
-        return None
-    return output_path
+def get_output_path_prompt(default_path: str) -> str:
+    prompt = f"Enter the path to store organized files and folders (press Enter to use '{default_path}'): "
+    response = input(prompt).strip()
+    return response if response else default_path
 
 
-def run() -> int:
-    """运行交互模式（原 main.py 的完整交互流程）
+def gather_interactive_overrides(config: Config, input_path: str) -> tuple[str, dict]:
+    """Gather all interactive overrides at once.
 
-    只负责用户交互，实际整理逻辑调用 app/organizer.organize_files()
+    Returns:
+        tuple: (profile_name, overrides_dict)
     """
-    print("=" * 60)
-    print("           智能文件整理工具 - 交互模式")
-    print("=" * 60)
+    overrides = {}
 
-    print("-" * 50)
-    print("** 注意: 静默模式会将所有输出写入日志文件，不在终端显示 **")
-    silent = get_yes_no("是否启用静默模式? (yes/no): ")
-    log_file = 'operation_log.txt' if silent else None
+    overrides['silent_mode'] = get_silent_mode_prompt()
+    overrides['duplicate_strategy'] = get_duplicate_strategy_prompt()
+    profile_name = get_profile_prompt(config)
 
-    while True:
-        if not silent:
-            print("-" * 50)
+    default_output = os.path.join(os.path.dirname(input_path), 'organized_folder')
+    output_path = get_output_path_prompt(default_output)
+    if output_path:
+        overrides['output_path'] = output_path
 
-        input_path = get_input_path()
-        output_path = get_output_path(input_path)
-        mode = get_mode_selection()
+    overrides['mode'] = get_mode_prompt()
 
-        while True:
-            def confirm_callback(operations, simulated_tree):
-                return get_yes_no("是否确认执行这些操作? (yes/no): ")
-
-            result = organize_files(
-                input_path=input_path,
-                output_path=output_path,
-                mode=mode,
-                silent=silent,
-                log_file=log_file,
-                confirm_callback=confirm_callback
-            )
-
-            if result.success:
-                print(f"\n✓ 整理完成！共处理 {result.file_count} 个文件")
-                print(f"✓ 操作记录已保存: {result.manifest_path}")
-                break
-            elif result.errors:
-                print(f"\n✗ 整理失败: {result.errors[0]}")
-                if not get_yes_no("是否要尝试其他整理模式? (yes/no): "):
-                    break
-            else:
-                if not get_yes_no("是否要选择其他整理模式? (yes/no): "):
-                    break
-
-        if not get_yes_no("\n是否要整理另一个目录? (yes/no): "):
-            break
-
-    print("\n感谢使用智能文件整理工具！")
-    return 0
+    return profile_name, overrides

@@ -1,7 +1,11 @@
 import os
 import re
 import datetime  # Import datetime for date operations
+from typing import Union
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
+from config import Config, ResolvedConfig
+
+ConfigType = Union[Config, ResolvedConfig]
 
 def sanitize_filename(name, max_length=50, max_words=5):
     """Sanitize the filename by removing unwanted words and characters."""
@@ -32,8 +36,10 @@ def sanitize_filename(name, max_length=50, max_words=5):
     # Limit length
     return limited_name[:max_length] if limited_name else 'untitled'
 
-def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, log_file=None):
+def process_files_by_date(file_paths, output_path, config: ConfigType = None):
     """Process files to organize them by date."""
+    if config is None:
+        config = Config()
     operations = []
     for file_path in file_paths:
         # Get the modification time
@@ -58,13 +64,22 @@ def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, 
         operations.append(operation)
     return operations
 
-def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None):
+def process_files_by_type(file_paths, output_path, config: ConfigType = None):
     """Process files to organize them by type, first separating into text-based and image-based files."""
+    if config is None:
+        config = Config()
     operations = []
 
-    # Define extensions
-    image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
-    text_extensions = ('.txt', '.md', '.docx', '.doc', '.pdf', '.xls', '.xlsx', '.epub', '.mobi', '.azw', '.azw3')
+    # Get extensions from config
+    image_extensions = tuple(config.image_extensions)
+    text_extensions = tuple(config.text_extensions)
+    type_subfolders = config.type_subfolders
+
+    # Build reverse mapping: extension -> subfolder
+    ext_to_subfolder = {}
+    for subfolder, exts in type_subfolders.items():
+        for ext in exts:
+            ext_to_subfolder[ext] = subfolder
 
     for file_path in file_paths:
         # Exclude hidden files (additional safety)
@@ -78,25 +93,13 @@ def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, 
         if ext in image_extensions:
             # Image-based files
             top_folder = 'image_files'
-            # You can add subcategories here if needed
             folder_name = top_folder
 
         elif ext in text_extensions:
             # Text-based files
             top_folder = 'text_files'
-            # Map extensions to subfolders
-            if ext in ('.txt', '.md'):
-                sub_folder = 'plain_text_files'
-            elif ext in ('.doc', '.docx'):
-                sub_folder = 'doc_files'
-            elif ext == '.pdf':
-                sub_folder = 'pdf_files'
-            elif ext in ('.xls', '.xlsx'):
-                sub_folder = 'xls_files'
-            elif ext in ('.epub', '.mobi', '.azw', '.azw3'):
-                sub_folder = 'ebooks'
-            else:
-                sub_folder = 'others'
+            # Map extensions to subfolders using config
+            sub_folder = ext_to_subfolder.get(ext, 'others')
             folder_name = os.path.join(top_folder, sub_folder)
 
         else:
@@ -120,9 +123,13 @@ def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, 
 
     return operations
 
-def compute_operations(data_list, new_path, renamed_files, processed_files):
+def compute_operations(data_list, new_path, renamed_files, processed_files, config: ConfigType = None):
     """Compute the file operations based on generated metadata."""
+    if config is None:
+        config = Config()
     operations = []
+    duplicate_strategy = config.duplicate_strategy
+
     for data in data_list:
         file_path = data['file_path']
         if file_path in processed_files:
@@ -137,13 +144,27 @@ def compute_operations(data_list, new_path, renamed_files, processed_files):
         dir_path = os.path.join(new_path, folder_name)
         new_file_path = os.path.join(dir_path, new_file_name)
 
-        # Handle duplicates
-        counter = 1
-        original_new_file_name = new_file_name
-        while new_file_path in renamed_files:
-            new_file_name = f"{data['filename']}_{counter}" + os.path.splitext(file_path)[1]
-            new_file_path = os.path.join(dir_path, new_file_name)
-            counter += 1
+        # Handle duplicates based on strategy
+        if new_file_path in renamed_files:
+            if duplicate_strategy == 'skip_duplicates':
+                continue
+            elif duplicate_strategy == 'move_to_duplicates':
+                # Move to a special duplicates folder, keep original filename
+                dir_path = os.path.join(new_path, '_duplicates')
+                new_file_path = os.path.join(dir_path, new_file_name)
+                # If still exists in duplicates folder, fallback to keep_all behavior
+                if new_file_path in renamed_files:
+                    counter = 1
+                    while new_file_path in renamed_files:
+                        new_file_name = f"{data['filename']}_{counter}" + os.path.splitext(file_path)[1]
+                        new_file_path = os.path.join(dir_path, new_file_name)
+                        counter += 1
+            else:  # 'keep_all' (default)
+                counter = 1
+                while new_file_path in renamed_files:
+                    new_file_name = f"{data['filename']}_{counter}" + os.path.splitext(file_path)[1]
+                    new_file_path = os.path.join(dir_path, new_file_name)
+                    counter += 1
 
         # Decide whether to use hardlink or symlink
         link_type = 'hardlink'  # Assume hardlink for now
@@ -161,8 +182,13 @@ def compute_operations(data_list, new_path, renamed_files, processed_files):
 
     return operations  # Return the list of operations for display or further processing
 
-def execute_operations(operations, dry_run=False, silent=False, log_file=None):
+def execute_operations(operations, config: ConfigType = None):
     """Execute the file operations."""
+    if config is None:
+        config = Config()
+    dry_run = config.dry_run
+    silent = config.silent_mode
+    log_file = config.log_file if silent else None
     total_operations = len(operations)
 
     with Progress(

@@ -6,6 +6,10 @@ from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
 from data_processing_common import sanitize_filename  # Import sanitize_filename
+from config import Config, ResolvedConfig
+from typing import Union
+
+ConfigType = Union[Config, ResolvedConfig]
 
 def get_text_from_generator(generator):
     """Extract text from the generator response."""
@@ -22,9 +26,13 @@ def get_text_from_generator(generator):
         pass
     return response_text
 
-def process_single_image(image_path, image_inference, text_inference, silent=False, log_file=None):
+def process_single_image(image_path, image_inference, text_inference, config: ConfigType = None):
     """Process a single image file to generate metadata."""
+    if config is None:
+        config = Config()
     start_time = time.time()
+    silent = config.silent_mode
+    log_file = config.log_file if silent else None
 
     # Create a Progress instance for this file
     with Progress(
@@ -52,11 +60,13 @@ def process_single_image(image_path, image_inference, text_inference, silent=Fal
         'description': description
     }
 
-def process_image_files(image_paths, image_inference, text_inference, silent=False, log_file=None):
+def process_image_files(image_paths, image_inference, text_inference, config: ConfigType = None):
     """Process image files sequentially."""
+    if config is None:
+        config = Config()
     data_list = []
     for image_path in image_paths:
-        data = process_single_image(image_path, image_inference, text_inference, silent=silent, log_file=log_file)
+        data = process_single_image(image_path, image_inference, text_inference, config=config)
         data_list.append(data)
     return data_list
 

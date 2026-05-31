@@ -1,12 +1,16 @@
 import os
 import re
 import shutil
+from typing import Union
 from PIL import Image
 import pytesseract
 import fitz  # PyMuPDF
 import docx
 import pandas as pd  # Import pandas to read Excel and CSV files
 from pptx import Presentation  # Import Presentation for PPT files
+from config import Config, ResolvedConfig
+
+ConfigType = Union[Config, ResolvedConfig]
 
 def read_text_file(file_path):
     """Read text content from a text file."""
@@ -117,10 +121,12 @@ def collect_file_paths(base_path):
                     file_paths.append(os.path.join(root, file))
         return file_paths
 
-def separate_files_by_type(file_paths):
+def separate_files_by_type(file_paths, config: ConfigType = None):
     """Separate files into images and text files based on their extensions."""
-    image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
-    text_extensions = ('.txt', '.docx', '.doc', '.pdf', '.md', '.xls', '.xlsx', '.ppt', '.pptx', '.csv')
+    if config is None:
+        config = Config()
+    image_extensions = tuple(config.image_extensions)
+    text_extensions = tuple(config.text_extensions)
     image_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in image_extensions]
     text_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in text_extensions]
 

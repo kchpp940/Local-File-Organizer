@@ -8,6 +8,10 @@ from nltk.probability import FreqDist
 from nltk.stem import WordNetLemmatizer
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
 from data_processing_common import sanitize_filename
+from config import Config, ResolvedConfig
+from typing import Union
+
+ConfigType = Union[Config, ResolvedConfig]
 
 def summarize_text_content(text, text_inference):
     """Summarize the given text content."""
@@ -22,10 +26,14 @@ Summary:"""
     summary = response['choices'][0]['text'].strip()
     return summary
 
-def process_single_text_file(args, text_inference, silent=False, log_file=None):
+def process_single_text_file(args, text_inference, config: ConfigType = None):
     """Process a single text file to generate metadata."""
+    if config is None:
+        config = Config()
     file_path, text = args
     start_time = time.time()
+    silent = config.silent_mode
+    log_file = config.log_file if silent else None
 
     # Create a Progress instance for this file
     with Progress(
@@ -53,11 +61,13 @@ def process_single_text_file(args, text_inference, silent=False, log_file=None):
         'description': description
     }
 
-def process_text_files(text_tuples, text_inference, silent=False, log_file=None):
+def process_text_files(text_tuples, text_inference, config: ConfigType = None):
     """Process text files sequentially."""
+    if config is None:
+        config = Config()
     results = []
     for args in text_tuples:
-        data = process_single_text_file(args, text_inference, silent=silent, log_file=log_file)
+        data = process_single_text_file(args, text_inference, config=config)
         results.append(data)
     return results
 

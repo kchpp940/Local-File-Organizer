@@ -5,6 +5,8 @@
     "output_path": "/tmp/my_organized",
     "silent_mode": true,
     "log_file": "operation_log.txt",
+    "dry_run": true,
+    "duplicate_strategy": "keep_all",
     "file_type_rules": {
       "image_extensions": [
         ".png",
@@ -63,6 +65,72 @@
         ],
         "custom": [
           ".custom"
+        ]
+      }
+    }
+  },
+  "default": {
+    "name": "default",
+    "mode": "type",
+    "output_path": null,
+    "silent_mode": false,
+    "log_file": "operation_log.txt",
+    "dry_run": true,
+    "duplicate_strategy": "move_to_duplicates",
+    "file_type_rules": {
+      "image_extensions": [
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".bmp",
+        ".tiff",
+        ".webp"
+      ],
+      "text_extensions": [
+        ".txt",
+        ".md",
+        ".docx",
+        ".doc",
+        ".pdf",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".csv",
+        ".epub",
+        ".mobi",
+        ".azw",
+        ".azw3"
+      ],
+      "type_subfolders": {
+        "plain_text_files": [
+          ".txt",
+          ".md"
+        ],
+        "doc_files": [
+          ".doc",
+          ".docx"
+        ],
+        "pdf_files": [
+          ".pdf"
+        ],
+        "xls_files": [
+          ".xls",
+          ".xlsx"
+        ],
+        "ppt_files": [
+          ".ppt",
+          ".pptx"
+        ],
+        "csv_files": [
+          ".csv"
+        ],
+        "ebooks": [
+          ".epub",
+          ".mobi",
+          ".azw",
+          ".azw3"
         ]
       }
     }
