@@ -1,7 +1,5 @@
 import os
 import time
-import sys
-import argparse
 
 from file_utils import (
     display_directory_tree,
@@ -28,16 +26,14 @@ from image_data_processing import (
 from output_filter import filter_specific_output  # Import the context manager
 from nexa.gguf import NexaVLMInference, NexaTextInference  # Import model classes
 
-from rollback_manager import (
-    create_manifest,
-    save_manifest,
-    list_manifests,
-    load_manifest,
-    execute_rollback,
-    delete_manifest,
-    clear_all_manifests,
-    print_manifest_info,
-    get_latest_manifest,
+from profile_manager import (
+    get_file_type_rules,
+    get_extension_to_folder_map,
+    get_content_category_for_extension,
+    get_profile_names,
+    get_profile,
+    save_profile,
+    delete_profile,
 )
 
 def ensure_nltk_data():
@@ -128,6 +124,97 @@ def get_yes_no(prompt):
         else:
             print("Please enter 'yes' or 'no'. To exit, type '/exit'.")
 
+
+def get_profile_selection():
+    """Prompt the user to select or manage profiles."""
+    while True:
+        profile_names = get_profile_names()
+        print("\n" + "-" * 50)
+        print("Available Profiles:")
+        for i, name in enumerate(profile_names, 1):
+            print(f"{i}. {name}")
+        print(f"{len(profile_names) + 1}. Create new profile")
+        print(f"{len(profile_names) + 2}. Delete a profile")
+        print("-" * 50)
+
+        response = input(f"Select a profile (1-{len(profile_names) + 2}), or press Enter for 'default': ").strip()
+
+        if response == '/exit':
+            print("Exiting program.")
+            exit()
+        elif response == '':
+            return 'default'
+        elif response.isdigit():
+            idx = int(response) - 1
+            if 0 <= idx < len(profile_names):
+                return profile_names[idx]
+            elif idx == len(profile_names):
+                return create_new_profile()
+            elif idx == len(profile_names) + 1:
+                delete_existing_profile()
+                continue
+            else:
+                print("Invalid selection.")
+        else:
+            if response in profile_names:
+                return response
+            else:
+                print(f"Profile '{response}' not found.")
+
+
+def create_new_profile():
+    """Create a new profile."""
+    while True:
+        name = input("Enter new profile name (or '/cancel' to cancel): ").strip()
+        if name == '/cancel':
+            return 'default'
+        if name == '/exit':
+            print("Exiting program.")
+            exit()
+        if not name:
+            print("Profile name cannot be empty.")
+            continue
+
+        existing = get_profile_names()
+        if name in existing:
+            overwrite = get_yes_no(f"Profile '{name}' already exists. Overwrite? (yes/no): ")
+            if not overwrite:
+                continue
+
+        default_profile = get_profile('default')
+        new_profile = dict(default_profile)
+        new_profile['name'] = name
+        save_profile(name, new_profile)
+        print(f"Profile '{name}' created successfully.")
+        return name
+
+
+def delete_existing_profile():
+    """Delete an existing profile."""
+    profile_names = [p for p in get_profile_names() if p != 'default']
+    if not profile_names:
+        print("No profiles available to delete (default profile cannot be deleted).")
+        return
+
+    print("\nProfiles available for deletion:")
+    for i, name in enumerate(profile_names, 1):
+        print(f"{i}. {name}")
+
+    response = input("Enter number of profile to delete (or '/cancel' to cancel): ").strip()
+    if response == '/cancel':
+        return
+    if response.isdigit():
+        idx = int(response) - 1
+        if 0 <= idx < len(profile_names):
+            name = profile_names[idx]
+            confirm = get_yes_no(f"Are you sure you want to delete profile '{name}'? (yes/no): ")
+            if confirm:
+                delete_profile(name)
+                print(f"Profile '{name}' deleted.")
+        else:
+            print("Invalid selection.")
+
+
 def get_mode_selection():
     """Prompt the user to select a mode."""
     while True:
@@ -148,8 +235,8 @@ def get_mode_selection():
         else:
             print("Invalid selection. Please enter 1, 2, or 3. To exit, type '/exit'.")
 
-def run_interactive_mode():
-    """Run the interactive file organization mode."""
+
+def main():
     # Ensure NLTK data is downloaded efficiently and quietly
     ensure_nltk_data()
 
@@ -225,6 +312,13 @@ def run_interactive_mode():
 
             print("*" * 50)
 
+        # Load file_type_rules via profile_manager from active_profile
+        profile_name = get_profile_selection()
+        active_profile = get_profile(profile_name)
+        if not silent_mode:
+            print(f"Using profile: {profile_name}")
+        file_type_rules = get_file_type_rules(profile_name)
+
         # Loop for selecting sorting methods
         while True:
             mode = get_mode_selection()
@@ -241,11 +335,14 @@ def run_interactive_mode():
                     print("The file upload was successful. Processing may take a few minutes.")
                     print("*" * 50)
 
+                # Use file_type_rules from active_profile
+                ext_to_folder = get_extension_to_folder_map(file_type_rules)
+
                 # Prepare to collect link type statistics
                 link_type_counts = {'hardlink': 0, 'symlink': 0}
 
-                # Separate files by type
-                image_files, text_files = separate_files_by_type(file_paths)
+                # Separate files by type using active_profile rules
+                image_files, text_files = separate_files_by_type(file_paths, file_type_rules)
 
                 # Prepare text tuples for processing
                 text_tuples = []
@@ -270,8 +367,39 @@ def run_interactive_mode():
                 renamed_files = set()
                 processed_files = set()
 
-                # Combine all data
+                # Combine AI-processed data
                 all_data = data_images + data_texts
+
+                # Track which files have been processed by AI
+                ai_processed_files = set(d['file_path'] for d in all_data)
+
+                # Process remaining files using type configuration from active_profile
+                type_based_data = []
+                for fp in file_paths:
+                    if fp in ai_processed_files:
+                        continue
+                    if os.path.basename(fp).startswith('.'):
+                        continue
+
+                    ext = os.path.splitext(fp)[1].lower()
+                    if ext in ext_to_folder:
+                        content_category = get_content_category_for_extension(ext, file_type_rules)
+                        filename = os.path.splitext(os.path.basename(fp))[0]
+                        type_based_data.append({
+                            'file_path': fp,
+                            'foldername': content_category,
+                            'filename': filename,
+                            'description': f'Type-based classification: {content_category}'
+                        })
+                    else:
+                        type_based_data.append({
+                            'file_path': fp,
+                            'foldername': 'others',
+                            'filename': os.path.splitext(os.path.basename(fp))[0],
+                            'description': 'Unclassified file'
+                        })
+
+                all_data = all_data + type_based_data
 
                 # Compute the operations
                 operations = compute_operations(
@@ -285,8 +413,8 @@ def run_interactive_mode():
                 # Process files by date
                 operations = process_files_by_date(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file)
             elif mode == 'type':
-                # Process files by type
-                operations = process_files_by_type(file_paths, output_path, dry_run=False, silent=silent_mode, log_file=log_file)
+                # Process files by type using active_profile['file_type_rules']
+                operations = process_files_by_type(file_paths, output_path, file_type_rules, dry_run=False, silent=silent_mode, log_file=log_file)
             else:
                 print("Invalid mode selected.")
                 return
@@ -317,36 +445,20 @@ def run_interactive_mode():
                         f.write(message + '\n')
                 else:
                     print(message)
-                link_type_counts, execution_results, dirs_created_by_run = execute_operations(
+                execute_operations(
                     operations,
                     dry_run=False,
                     silent=silent_mode,
                     log_file=log_file
                 )
 
-                manifest_id, manifest = create_manifest(
-                    execution_results,
-                    input_path,
-                    output_path,
-                    mode,
-                    link_type_counts,
-                    dirs_created_by_run,
-                )
-                manifest_path = save_manifest(manifest)
-
                 message = "The files have been organized successfully."
                 if silent_mode:
                     with open(log_file, 'a') as f:
                         f.write("-" * 50 + '\n' + message + '\n' + "-" * 50 + '\n')
-                        f.write(f"Manifest saved to: {manifest_path}\n")
-                        f.write(f"Manifest ID: {manifest_id}\n")
-                        f.write(f"To rollback, run: python main.py rollback {manifest_id}\n")
                 else:
                     print("-" * 50)
                     print(message)
-                    print(f"Manifest saved to: {manifest_path}")
-                    print(f"Manifest ID: {manifest_id}")
-                    print(f"To rollback, run: python main.py rollback {manifest_id}")
                     print("-" * 50)
                 break  # Exit the sorting method loop after successful operation
             else:
@@ -362,150 +474,6 @@ def run_interactive_mode():
         another_directory = get_yes_no("Would you like to organize another directory? (yes/no): ")
         if not another_directory:
             break  # Exit the main loop
-
-
-def cmd_rollback(args):
-    """Handle rollback command."""
-    manifest_id = args.manifest_id
-    if manifest_id == 'latest':
-        latest = get_latest_manifest()
-        if latest and not latest.get("is_rollback", False):
-            manifest_id = latest["manifest_id"]
-        else:
-            print("No non-rollback manifest found.")
-            return
-
-    manifest = load_manifest(manifest_id)
-    if not manifest:
-        print(f"Manifest {manifest_id} not found.")
-        return
-
-    if manifest.get("is_rollback"):
-        print(f"Manifest {manifest_id} is already a rollback operation, cannot rollback.")
-        return
-
-    print("Rollback preview:")
-    print_manifest_info(manifest)
-
-    if not args.dry_run:
-        confirm = input("Are you sure you want to proceed with rollback? (yes/no): ").strip().lower()
-        if confirm not in ('yes', 'y'):
-            print("Rollback canceled.")
-            return
-
-    log_file = 'operation_log.txt' if args.silent else None
-
-    success, message = execute_rollback(
-        manifest_id,
-        dry_run=args.dry_run,
-        silent=args.silent,
-        log_file=log_file
-    )
-    print(message)
-
-
-def cmd_list(args):
-    """Handle list command."""
-    manifests = list_manifests(limit=args.limit)
-    if not manifests:
-        print("No manifests found.")
-        return
-
-    print(f"Found {len(manifests)} manifest(s):")
-    print("-" * 100)
-    print(f"{'ID':<22} {'Date':<20} {'Mode':<15} {'Ops':<5} {'Status':<20} {'Input Path'}")
-    print("-" * 100)
-    for m in manifests:
-        mode_str = m.get('mode', 'unknown')
-        if m.get('is_rollback', False):
-            mode_str = f"[RB] " + mode_str
-        rb_state = m.get('rollback_state', 'unknown')
-        status_map = {
-            'pending': 'Pending',
-            'rolling_back': 'Rolling...',
-            'rolled_back': 'Rolled Back',
-            'rollback_failed': 'RB Failed',
-            'unknown': 'Unknown',
-        }
-        status_str = status_map.get(rb_state, rb_state)
-        manifest_id = m.get('manifest_id', 'unknown')
-        timestamp = m.get('timestamp', '')
-        op_count = m.get('operation_count', 0)
-        input_path = m.get('input_path', '')
-        print(f"{manifest_id:<22} {timestamp:<20} {mode_str:<15} {op_count:<5} {status_str:<20} {input_path}")
-    print("-" * 100)
-
-
-def cmd_show(args):
-    """Handle show command."""
-    manifest_id = args.manifest_id
-    if manifest_id == 'latest':
-        latest = get_latest_manifest()
-        if latest:
-            manifest_id = latest["manifest_id"]
-        else:
-            print("No manifests found.")
-            return
-
-    manifest = load_manifest(manifest_id)
-    if not manifest:
-        print(f"Manifest {manifest_id} not found.")
-        return
-
-    print_manifest_info(manifest)
-
-
-def cmd_delete(args):
-    """Handle delete command."""
-    if args.all:
-        confirm = input("Are you sure you want to delete ALL manifests? This cannot be undone. (yes/no): ").strip().lower()
-        if confirm not in ('yes', 'y'):
-            print("Delete canceled.")
-            return
-        success, message = clear_all_manifests()
-        print(message)
-    else:
-        success, message = delete_manifest(args.manifest_id)
-        print(message)
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Local File Organizer - AI-powered file organization with rollback support."
-    )
-    subparsers = parser.add_subparsers(dest="command", help="Available commands")
-
-    subparsers.add_parser("organize", help="Run interactive organization (default)")
-
-    rollback_parser = subparsers.add_parser("rollback", help="Rollback a previous organization")
-    rollback_parser.add_argument("manifest_id", nargs="?", default="latest", help="Manifest ID to rollback, or 'latest' for the most recent")
-    rollback_parser.add_argument("--dry-run", action="store_true", help="Preview rollback without making changes")
-    rollback_parser.add_argument("--silent", action="store_true", help="Silent mode, log to file")
-
-    list_parser = subparsers.add_parser("list", help="List all manifests")
-    list_parser.add_argument("--limit", type=int, default=10, help="Maximum number of manifests to show (default: 10)")
-
-    show_parser = subparsers.add_parser("show", help="Show details of a manifest")
-    show_parser.add_argument("manifest_id", nargs="?", default="latest", help="Manifest ID to show, or 'latest' for the most recent")
-
-    delete_parser = subparsers.add_parser("delete", help="Delete manifest(s)")
-    delete_parser.add_argument("manifest_id", nargs="?", help="Manifest ID to delete")
-    delete_parser.add_argument("--all", action="store_true", help="Delete all manifests")
-
-    args = parser.parse_args()
-
-    if args.command is None or args.command == "organize":
-        run_interactive_mode()
-    elif args.command == "rollback":
-        cmd_rollback(args)
-    elif args.command == "list":
-        cmd_list(args)
-    elif args.command == "show":
-        cmd_show(args)
-    elif args.command == "delete":
-        cmd_delete(args)
-    else:
-        parser.print_help()
 
 
 if __name__ == '__main__':

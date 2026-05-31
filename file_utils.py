@@ -8,6 +8,8 @@ import docx
 import pandas as pd  # Import pandas to read Excel and CSV files
 from pptx import Presentation  # Import Presentation for PPT files
 
+from profile_manager import get_image_extensions, get_readable_text_extensions
+
 def read_text_file(file_path):
     """Read text content from a text file."""
     max_chars = 3000  # Limit processing time
@@ -72,21 +74,28 @@ def read_ppt_file(file_path):
         print(f"Error reading PowerPoint file {file_path}: {e}")
         return None
 
-def read_file_data(file_path):
+def read_file_data(file_path, rules=None, profile_name=None):
     """Read content from a file based on its extension."""
     ext = os.path.splitext(file_path.lower())[1]
-    if ext in ['.txt', '.md']:
+
+    text_based_extensions = [
+        '.txt', '.md', '.py', '.js', '.ts', '.java', '.c', '.cpp', '.h',
+        '.html', '.css', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini',
+        '.cfg', '.conf', '.sh', '.bash', '.sql', '.csv'
+    ]
+
+    if ext in text_based_extensions:
         return read_text_file(file_path)
     elif ext in ['.docx', '.doc']:
         return read_docx_file(file_path)
     elif ext == '.pdf':
         return read_pdf_file(file_path)
-    elif ext in ['.xls', '.xlsx', '.csv']:
+    elif ext in ['.xls', '.xlsx']:
         return read_spreadsheet_file(file_path)
     elif ext in ['.ppt', '.pptx']:
         return read_ppt_file(file_path)
     else:
-        return None  # Unsupported file type
+        return None
 
 def display_directory_tree(path):
     """Display the directory tree in a format similar to the 'tree' command, including the full path."""
@@ -117,13 +126,14 @@ def collect_file_paths(base_path):
                     file_paths.append(os.path.join(root, file))
         return file_paths
 
-def separate_files_by_type(file_paths):
-    """Separate files into images and text files based on their extensions."""
-    image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
-    text_extensions = ('.txt', '.docx', '.doc', '.pdf', '.md', '.xls', '.xlsx', '.ppt', '.pptx', '.csv')
-    image_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in image_extensions]
-    text_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in text_extensions]
+def separate_files_by_type(file_paths, file_type_rules=None):
+    """Separate files into images and text files using file_type_rules from active_profile."""
+    image_extensions = get_image_extensions(file_type_rules)
+    readable_extensions = get_readable_text_extensions(file_type_rules)
 
-    return image_files, text_files  # Return only two values
+    image_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in image_extensions]
+    text_files = [fp for fp in file_paths if os.path.splitext(fp.lower())[1] in readable_extensions]
+
+    return image_files, text_files
 
 # TODO:ebook: '.mobi', '.azw', '.azw3', '.epub',

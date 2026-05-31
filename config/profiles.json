@@ -1,4 +1,181 @@
 {
+  "default": {
+    "name": "default",
+    "mode": "type",
+    "output_path": "",
+    "silent_mode": false,
+    "log_file": null,
+    "file_type_rules": {
+      "image_extensions": [
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".bmp",
+        ".tiff",
+        ".webp",
+        ".svg",
+        ".ico",
+        ".heic"
+      ],
+      "text_extensions": [
+        ".txt",
+        ".md",
+        ".docx",
+        ".doc",
+        ".pdf",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".csv",
+        ".epub",
+        ".mobi",
+        ".azw",
+        ".azw3"
+      ],
+      "code_extensions": [
+        ".py",
+        ".js",
+        ".ts",
+        ".java",
+        ".c",
+        ".cpp",
+        ".h",
+        ".hpp",
+        ".html",
+        ".css",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".ini",
+        ".sh"
+      ],
+      "archive_extensions": [
+        ".zip",
+        ".tar",
+        ".gz",
+        ".bz2",
+        ".xz",
+        ".7z",
+        ".rar",
+        ".iso"
+      ],
+      "audio_extensions": [
+        ".mp3",
+        ".wav",
+        ".flac",
+        ".aac",
+        ".ogg",
+        ".m4a"
+      ],
+      "video_extensions": [
+        ".mp4",
+        ".avi",
+        ".mkv",
+        ".mov"
+      ],
+      "type_subfolders": {
+        "image_files": {
+          "photos": [
+            ".jpg",
+            ".jpeg",
+            ".heic"
+          ],
+          "graphics": [
+            ".png",
+            ".gif",
+            ".svg",
+            ".webp"
+          ],
+          "icons": [
+            ".ico"
+          ]
+        },
+        "text_files": {
+          "plain_text_files": [
+            ".txt",
+            ".md"
+          ],
+          "doc_files": [
+            ".doc",
+            ".docx"
+          ],
+          "pdf_files": [
+            ".pdf"
+          ],
+          "xls_files": [
+            ".xls",
+            ".xlsx"
+          ],
+          "ppt_files": [
+            ".ppt",
+            ".pptx"
+          ],
+          "csv_files": [
+            ".csv"
+          ],
+          "ebooks": [
+            ".epub",
+            ".mobi",
+            ".azw",
+            ".azw3"
+          ]
+        },
+        "code_files": {
+          "python_files": [
+            ".py"
+          ],
+          "web_files": [
+            ".html",
+            ".css",
+            ".js"
+          ],
+          "config_files": [
+            ".json",
+            ".yaml",
+            ".yml",
+            ".toml",
+            ".ini"
+          ],
+          "other_code": [
+            ".ts",
+            ".java",
+            ".c",
+            ".cpp",
+            ".h",
+            ".hpp",
+            ".sh"
+          ]
+        },
+        "archive_files": {
+          "zip_files": [
+            ".zip"
+          ],
+          "other_archives": [
+            ".tar",
+            ".gz",
+            ".bz2",
+            ".xz",
+            ".7z",
+            ".rar",
+            ".iso"
+          ]
+        },
+        "audio_files": {},
+        "video_files": {}
+      },
+      "content_category_mapping": {
+        "image_files": "images",
+        "text_files": "documents",
+        "code_files": "code",
+        "archive_files": "archives",
+        "audio_files": "audio",
+        "video_files": "videos"
+      }
+    }
+  },
   "my_test_profile": {
     "name": "my_test_profile",
     "mode": "type",
