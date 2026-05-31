@@ -1,17 +1,7 @@
 import os
 import re
-import datetime
-import shutil
-from typing import List
+import datetime  # Import datetime for date operations
 from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn
-
-from operation_model import (
-    Operation,
-    OrganizeMode,
-    ExecutionStrategy,
-    OperationStatus,
-)
-
 
 def sanitize_filename(name, max_length=50, max_words=5):
     """Sanitize the filename by removing unwanted words and characters."""
@@ -42,54 +32,59 @@ def sanitize_filename(name, max_length=50, max_words=5):
     # Limit length
     return limited_name[:max_length] if limited_name else 'untitled'
 
-def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, log_file=None) -> List[Operation]:
+def process_files_by_date(file_paths, output_path, dry_run=False, silent=False, log_file=None):
     """Process files to organize them by date."""
-    operations: List[Operation] = []
+    operations = []
     for file_path in file_paths:
+        # Get the modification time
         mod_time = os.path.getmtime(file_path)
+        # Convert to datetime
         mod_datetime = datetime.datetime.fromtimestamp(mod_time)
         year = mod_datetime.strftime('%Y')
-        month = mod_datetime.strftime('%B')
+        month = mod_datetime.strftime('%B')  # e.g., 'January', or use '%m' for month number
+        # Create directory path
         dir_path = os.path.join(output_path, year, month)
+        # Prepare new file path
         new_file_name = os.path.basename(file_path)
         new_file_path = os.path.join(dir_path, new_file_name)
-
-        classification_reason = f"File modification date: {year} {month}"
-        operation = Operation(
-            source_path=file_path,
-            destination_path=new_file_path,
-            mode_source=OrganizeMode.DATE,
-            classification_reason=classification_reason,
-            execution_strategy=ExecutionStrategy.HARDLINK,
-            metadata={
-                'year': year,
-                'month': month,
-                'modification_time': mod_time,
-            }
-        )
+        # Decide whether to use hardlink or symlink
+        link_type = 'hardlink'  # Assume hardlink for now
+        # Record the operation
+        operation = {
+            'source': file_path,
+            'destination': new_file_path,
+            'link_type': link_type,
+        }
         operations.append(operation)
     return operations
 
-def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None) -> List[Operation]:
+def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, log_file=None):
     """Process files to organize them by type, first separating into text-based and image-based files."""
-    operations: List[Operation] = []
+    operations = []
 
+    # Define extensions
     image_extensions = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff')
     text_extensions = ('.txt', '.md', '.docx', '.doc', '.pdf', '.xls', '.xlsx', '.epub', '.mobi', '.azw', '.azw3')
 
     for file_path in file_paths:
+        # Exclude hidden files (additional safety)
         if os.path.basename(file_path).startswith('.'):
             continue
 
+        # Get the file extension
         ext = os.path.splitext(file_path)[1].lower()
 
+        # Check if it's an image file
         if ext in image_extensions:
+            # Image-based files
             top_folder = 'image_files'
+            # You can add subcategories here if needed
             folder_name = top_folder
-            classification_reason = f"Image file type: {ext}"
 
         elif ext in text_extensions:
+            # Text-based files
             top_folder = 'text_files'
+            # Map extensions to subfolders
             if ext in ('.txt', '.md'):
                 sub_folder = 'plain_text_files'
             elif ext in ('.doc', '.docx'):
@@ -103,82 +98,71 @@ def process_files_by_type(file_paths, output_path, dry_run=False, silent=False, 
             else:
                 sub_folder = 'others'
             folder_name = os.path.join(top_folder, sub_folder)
-            classification_reason = f"Text file type: {ext}, category: {sub_folder}"
 
         else:
+            # Other types
             folder_name = 'others'
-            classification_reason = f"Unrecognized file type: {ext}"
 
+        # Create directory path
         dir_path = os.path.join(output_path, folder_name)
+        # Prepare new file path
         new_file_name = os.path.basename(file_path)
         new_file_path = os.path.join(dir_path, new_file_name)
-
-        operation = Operation(
-            source_path=file_path,
-            destination_path=new_file_path,
-            mode_source=OrganizeMode.TYPE,
-            classification_reason=classification_reason,
-            execution_strategy=ExecutionStrategy.HARDLINK,
-            metadata={
-                'extension': ext,
-                'folder_name': folder_name,
-            }
-        )
+        # Decide whether to use hardlink or symlink
+        link_type = 'hardlink'  # Assume hardlink for now
+        # Record the operation
+        operation = {
+            'source': file_path,
+            'destination': new_file_path,
+            'link_type': link_type,
+        }
         operations.append(operation)
 
     return operations
 
-def compute_operations(data_list, new_path, renamed_files, processed_files) -> List[Operation]:
+def compute_operations(data_list, new_path, renamed_files, processed_files):
     """Compute the file operations based on generated metadata."""
-    operations: List[Operation] = []
+    operations = []
     for data in data_list:
         file_path = data['file_path']
         if file_path in processed_files:
             continue
         processed_files.add(file_path)
 
+        # Prepare folder name and file name
         folder_name = data['foldername']
-        description = data.get('description', '')
         new_file_name = data['filename'] + os.path.splitext(file_path)[1]
 
+        # Prepare new file path
         dir_path = os.path.join(new_path, folder_name)
         new_file_path = os.path.join(dir_path, new_file_name)
 
+        # Handle duplicates
         counter = 1
+        original_new_file_name = new_file_name
         while new_file_path in renamed_files:
             new_file_name = f"{data['filename']}_{counter}" + os.path.splitext(file_path)[1]
             new_file_path = os.path.join(dir_path, new_file_name)
             counter += 1
 
-        classification_reason = f"Content analysis category: {folder_name}"
-        if description:
-            classification_reason += f", description summary: {description[:100]}"
+        # Decide whether to use hardlink or symlink
+        link_type = 'hardlink'  # Assume hardlink for now
 
-        operation = Operation(
-            source_path=file_path,
-            destination_path=new_file_path,
-            mode_source=OrganizeMode.CONTENT,
-            classification_reason=classification_reason,
-            execution_strategy=ExecutionStrategy.HARDLINK,
-            metadata={
-                'folder_name': folder_name,
-                'new_file_name': new_file_name,
-                'description': description,
-                'original_filename': data['filename'],
-            }
-        )
+        # Record the operation
+        operation = {
+            'source': file_path,
+            'destination': new_file_path,
+            'link_type': link_type,
+            'folder_name': folder_name,
+            'new_file_name': new_file_name
+        }
         operations.append(operation)
         renamed_files.add(new_file_path)
 
-    return operations
+    return operations  # Return the list of operations for display or further processing
 
-def execute_operations(operations: List[Operation], dry_run=False, silent=False, log_file=None) -> List[Operation]:
-    """Execute the file operations.
-
-    This function only consumes unified Operation objects, regardless of the
-    upstream organize mode (date/type/content). It handles all execution
-    strategies and records failure reasons in the Operation objects.
-    """
+def execute_operations(operations, dry_run=False, silent=False, log_file=None):
+    """Execute the file operations."""
     total_operations = len(operations)
 
     with Progress(
@@ -189,38 +173,32 @@ def execute_operations(operations: List[Operation], dry_run=False, silent=False,
     ) as progress:
         task = progress.add_task("Organizing Files...", total=total_operations)
         for operation in operations:
-            source = operation.source_path
-            destination = operation.destination_path
-            strategy = operation.execution_strategy
+            source = operation['source']
+            destination = operation['destination']
+            link_type = operation['link_type']
             dir_path = os.path.dirname(destination)
 
             if dry_run:
-                operation.status = OperationStatus.PENDING
-                message = f"Dry run: would create {strategy.value} from '{source}' to '{destination}'"
+                message = f"Dry run: would create {link_type} from '{source}' to '{destination}'"
             else:
+                # Ensure the directory exists before performing the operation
                 os.makedirs(dir_path, exist_ok=True)
 
                 try:
-                    if strategy == ExecutionStrategy.HARDLINK:
+                    if link_type == 'hardlink':
                         os.link(source, destination)
-                    elif strategy == ExecutionStrategy.SYMLINK:
+                    else:
                         os.symlink(source, destination)
-                    elif strategy == ExecutionStrategy.COPY:
-                        shutil.copy2(source, destination)
-                    operation.status = OperationStatus.SUCCESS
-                    message = f"Created {strategy.value} from '{source}' to '{destination}'"
+                    message = f"Created {link_type} from '{source}' to '{destination}'"
                 except Exception as e:
-                    operation.status = OperationStatus.FAILED
-                    operation.failure_reason = str(e)
-                    message = f"Error creating {strategy.value} from '{source}' to '{destination}': {e}"
+                    message = f"Error creating {link_type} from '{source}' to '{destination}': {e}"
 
             progress.advance(task)
 
+            # Silent mode handling
             if silent:
                 if log_file:
                     with open(log_file, 'a') as f:
                         f.write(message + '\n')
             else:
                 print(message)
-
-    return operations
